@@ -3,7 +3,7 @@ export const uid='22222222-2222-4222-8222-222222222222';
 export const read=p=>fs.readFileSync(new URL('../../'+p,import.meta.url),'utf8').replace(/\r\n/g,'\n');
 export const sqlFile=n=>read('supabase/migrations/'+n+'.sql');
 export function definition(file,name){const src=sqlFile(file),re=new RegExp('create(?: or replace)? function public\\.'+name+'\\([\\s\\S]*?\\$([a-zA-Z_]*)\\$[\\s\\S]*?\\$\\1\\$\\s*;','i');const m=src.match(re);if(!m)throw Error(name+' missing');return m[0];}
-export async function v2db({adapters=true,restart=true}={}){
+export async function v2db({adapters=true,restart=true,v3=true}={}){
  const {PGlite}=await import(pathToFileURL(process.env.DEMO_TEST_DEPS+'/node_modules/@electric-sql/pglite/dist/index.js').href);const db=new PGlite();
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema cron;
  create function cron.schedule(text,text,text) returns bigint language sql as 'select 1::bigint';
@@ -108,13 +108,23 @@ export async function v2db({adapters=true,restart=true}={}){
  if(restart)await db.exec(sqlFile('20261102010000_infinity_restart_existing_traders_skip_identity'));
  await db.exec(definition('20261012220000_infinity_fresh_restart_offer','fn_infinity_restart_offer'));
  await db.exec(definition('20261012220000_infinity_fresh_restart_offer','fn_infinity_take_fresh_restart'));
+ if(v3){
+  // December 2026 rules (infinity_v3). Loaded by default so every v2 test also checks the generalised functions.
+  await db.exec(`alter table symbol_specs add column if not exists asset_class text;
+   update symbol_specs set asset_class=case when symbol like 'XA%' then 'metal' else 'forex' end;
+   create table if not exists macro_calendar_events(provider text,provider_event_id text,event_at timestamptz,currency text,importance smallint,event_name text,primary key(provider,provider_event_id));
+   insert into platform_legal_documents(version,kind,document_url) values('test-v3','terms','/legal/test-v3.html') on conflict do nothing;`);
+  await db.exec(sqlFile('20261127100000_infinity_v3_foundation'));
+ }
  await db.exec('update infinity_v2_pricing_profiles set commission_round_turn_per_lot=6 where commission_round_turn_per_lot is null');
  await db.exec("update infinity_v2_settings set integration_ready=true,terms_version='test-v2',infinity_v2_enabled=true,cutover_at=clock_timestamp()-interval '1 day' where singleton");
  const account=async({stage=1,parent=null,version='infinity_v2',created=null}={})=>{
   if(version==='infinity_v1')await db.exec('update infinity_v2_settings set infinity_v2_enabled=false where singleton');
+  if(version==='infinity_v3')await db.exec("update infinity_v2_settings set infinity_v3_enabled=true,v3_terms_version='test-v3',v3_cutover_at=clock_timestamp()-interval '1 day' where singleton");
   const v=(await db.query(`insert into trading_accounts(user_id,label,preset_id,challenge_type,stage,phase,status,starting_balance,balance,day_start_equity,day_start_date,profit_target_pct,max_drawdown_pct,daily_loss_pct,drawdown_mode,trailing_peak,min_trading_days,min_trades,max_risk_per_trade_pct,daily_profit_cap_pct,min_profitable_days_pct,require_stop_loss,profit_split_pct,funded_from_account_id,created_at)
    select $1,label,id,challenge_type,stage,'evaluation','active',starting_balance,starting_balance,starting_balance,(clock_timestamp() at time zone 'UTC')::date,profit_target_pct,max_drawdown_pct,daily_loss_pct,drawdown_mode,starting_balance,min_trading_days,min_trades,max_risk_per_trade_pct,daily_profit_cap_pct,min_profitable_days_pct,require_stop_loss,profit_split_pct,$2,coalesce($3::timestamptz,clock_timestamp()) from challenge_presets where stage=$4 returning *`,[uid,parent,created,stage])).rows[0];
-  if(version==='infinity_v1')await db.exec('update infinity_v2_settings set infinity_v2_enabled=true where singleton');return v;
+  if(version==='infinity_v1')await db.exec('update infinity_v2_settings set infinity_v2_enabled=true where singleton');
+  if(version==='infinity_v3')await db.exec('update infinity_v2_settings set infinity_v3_enabled=false where singleton');return v;
  };
  return {db,account};
 }
