@@ -15,13 +15,17 @@ tests `public.infinity_v2_family(rules_version)` instead, so v2 accounts behave 
 switched on only by keys present in the v3 rules snapshot.
 
 ## Rules (snapshot keys in brackets)
-Stage 1, $10,000 (copy-venue one-step preset):
-- target 6% closed profit [target_pct]; flat to pass; no counted-trade minimum, score, days or consistency
-- daily loss 3% of starting balance below the day's starting balance, floating included, hard [daily_loss_pct]
-- dynamic drawdown 4% below highest closed balance, locking at the starting balance [drawdown_mode=trailing_balance_lock]
-- per-trade risk up to 2.5% (no single trade can use the whole daily limit) [risk_pct]; stop at least 1 spread away
-- leverage caps FX 1:30, metals/indices/energy 1:15, crypto 1:1 [leverage]
-- automatic stop kept as a safety net; no stop-out pause, no min hold for the target
+Stage 1, $50,000 (owner decisions 27-28 Nov 2026):
+- target 8% [target_pct]; profit above 2% of the starting balance in one UTC day (by close time) does not count
+  toward it, losing days count in full [daily_profit_cap_pct] (so at least 4 days); flat to pass
+- daily loss 2.5% of starting balance below the day's starting balance, floating included, hard [daily_loss_pct]
+- maximum drawdown 6% of the starting balance, fixed [drawdown_mode=static]
+- no stop loss required [stop_required=false]: no deadline, no automatic stop, no no-stop close (engine, hub, DB)
+- no per-trade or total risk limit [risk_limit=false, risk_pct=null]
+- size: 50 lots per order, 20 on XAUUSD [max_lots_per_order(_symbols)]; open positions + pending orders <= 100
+  [max_open_and_pending]; 2,000 positions and 2,000 order requests per UTC day; burst limit 20 per 10 s (platform guard)
+- leverage caps FX 1:30, metals/indices/energy 1:15, crypto 1:1 [leverage]; news and weekends allowed
+- one Stage 1 restart per calendar month (preset max_attempts_per_month=1); no monthly fee for now
 Stages 2 ($5,000) and 3 ($10,000):
 - target 6%, daily 3%, fixed 8% drawdown [drawdown_mode=static], risk 0.5%, v2 guards (8 spreads, 5-min hold for counted
   profit, 3x total risk, 10-min symbol pause after stop-out, burst limit, +5R cap)

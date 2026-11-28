@@ -1,3 +1,4 @@
+import './helpers/engine-globals.mjs';
 // A/B-book Day 3: risk allocation and execution.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,8 +64,8 @@ test('hard caps: reserved atomically before every order, only a migration can ch
 
 test('engine routes A-book live hedge-first, B-book live reversed after the fill, and passes partial closes', () => {
   const e = read('supabase/functions/trading-engine/index.ts');
-  assert.ok(e.includes("const abBook = ownerCopy==='off'?null:ownerCopy==='a'?'a':await scopedCopyTestRoute(db,A,symbol) ?? (inBrainScope(A) ? await abRoute(db, user.id) : null);"));
-  assert.match(e,/if \(A\.rules_version !== "infinity_v2" && \(abBook === "a" \|\| await hedgeOpenArmed\(db, A\)\)\)/);
+  assert.ok(e.includes("const abBook = ownerCopy==='off'?null:ownerCopy==='a'?'a':!autoCopyAllowed(A)?null:await scopedCopyTestRoute(db,A,symbol) ?? (inBrainScope(A) ? await abRoute(db, user.id) : null);"));
+  assert.match(e,/if \(!v2Family\(A\.rules_version\) && \(abBook === "a" \|\| await hedgeOpenArmed\(db, A\)\)\)/);
   assert.match(e, /if \(abBook === "b"\) bookLater\(\{ event: "open", book: "b"/);
   assert.match(e, /const legs = await bookLegs\(db, t\.id\);/);
   assert.match(e, /if \(legs\.b \|\| \(legs\.a && hedge\.state !== "filled"\)\) bookLater\(\{ event: "close"/);

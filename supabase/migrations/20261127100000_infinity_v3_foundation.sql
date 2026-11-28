@@ -28,8 +28,11 @@ insert into public.infinity_rules_versions(id, rules) values ('infinity_v3', $js
  "uncounted_symbols":["JPN225","BTCUSD","ETHUSD","LTCUSD","SOLUSD","ADAUSD","XRPUSD"],
  "leverage":{"forex":30,"metal":15,"index":15,"future":15,"energy":15,"crypto":1,"default":15},
  "stages":{
-  "1":{"starting_balance":10000,"target_pct":6,"daily_loss_pct":3,"max_drawdown_pct":4,"drawdown_mode":"trailing_balance_lock","risk_pct":2.5,
-       "room_dd_share":0.9,"room_daily_share":0.9,"total_risk_multiple":4,"stop_spread_multiple":1,"stop_pause_seconds":0,"min_hold_seconds":0,
+  "1":{"starting_balance":50000,"target_pct":8,"daily_loss_pct":2.5,"max_drawdown_pct":6,"drawdown_mode":"static","risk_pct":null,
+       "stop_required":false,"risk_limit":false,"daily_profit_cap_pct":2,
+       "max_lots_per_order":50,"max_lots_per_order_symbols":{"XAUUSD":20},"max_open_positions":100,"max_pending_orders":100,"max_open_and_pending":100,
+       "max_positions_per_day":2000,"max_requests_per_day":2000,"order_burst_limit":20,
+       "stop_spread_multiple":1,"stop_pause_seconds":0,"min_hold_seconds":0,
        "one_step":true,"min_counted_trades":0,"min_trading_days":0,"stage_score":null,"lifetime_score":null,"combined_score":null,"best_day_share":null,"top3_share":null},
   "2":{"starting_balance":5000,"target_pct":6,"daily_loss_pct":3,"max_drawdown_pct":8,"drawdown_mode":"static","risk_pct":0.5,
        "min_counted_trades":40,"min_trading_days":10,"stage_score":1.5,"lifetime_score":1.5,"combined_score":null,"best_day_share":0.40,"top3_share":0.50,
@@ -136,8 +139,16 @@ begin
  select count(*) filter (where g.valid) into n from public.infinity_v2_groups_result(a.id) g;
 
  if a.stage=1 then
-   profit:=a.balance-a.starting_balance;
-   if profit<target then unmet:=array_append(unmet,'PROFIT_TARGET'); end if;
+   -- 28 Nov 2026: profit above daily_profit_cap_pct of the starting balance in one UTC day (by close time) does not count
+   -- toward the target; losing days count in full. Without the key it is plain closed profit.
+   if (r->>'daily_profit_cap_pct') is not null then
+     select coalesce(sum(least(p, a.starting_balance*(r->>'daily_profit_cap_pct')::numeric/100)),0), count(*) filter (where p>0) into profit, ndays
+       from (select (t.closed_at at time zone 'UTC')::date d, sum(coalesce(t.pnl,0)) p from public.trades t
+              where t.account_id=a.id and t.status='closed' and t.opened_at>=a.rules_effective_at group by 1) z;
+   else
+     profit:=a.balance-a.starting_balance;
+   end if;
+   if profit<target or a.balance<a.starting_balance+target then unmet:=array_append(unmet,'PROFIT_TARGET'); end if;
  elsif a.stage in (2,3) then
    -- counted profit by day of the counted trade's first entry; short holds and uncounted symbols add losses only
    with legs as (
@@ -249,6 +260,19 @@ begin
  mark:=case when new.side='buy' then (p->>'bid')::numeric else (p->>'ask')::numeric end;
  if tg_op='INSERT' then
    if (select count(*) from public.trades where account_id=a.id and status='open')>=(r->>'max_open_positions')::int then raise exception 'MAX_OPEN_POSITIONS';end if;
+   -- v3 Stage 1 size limits (28 Nov 2026): lots per order (per-symbol override), open positions plus pending orders,
+   -- positions and order requests per UTC day. Snapshots without the keys (v2, Stages 2-4) skip them.
+   if (r->>'max_lots_per_order') is not null and new.volume>coalesce((r->'max_lots_per_order_symbols'->>new.symbol)::numeric,(r->>'max_lots_per_order')::numeric)
+   then raise exception 'MAX_LOTS_PER_ORDER';end if;
+   if (r->>'max_open_and_pending') is not null and (select count(*) from public.trades where account_id=a.id and status='open')
+     +(select count(*) from public.pending_orders where account_id=a.id and status='pending' and id is distinct from new.infinity_pending_id)>=(r->>'max_open_and_pending')::int
+   then raise exception 'MAX_OPEN_POSITIONS';end if;
+   if (r->>'max_positions_per_day') is not null and (select count(*) from public.trades where account_id=a.id and parent_trade_id is null
+     and opened_at>=date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')>=(r->>'max_positions_per_day')::int then raise exception 'DAILY_POSITION_LIMIT';end if;
+   if (r->>'max_requests_per_day') is not null and new.infinity_pending_id is null and
+     (select count(*) from public.trades where account_id=a.id and parent_trade_id is null and infinity_pending_id is null and opened_at>=date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')
+    +(select count(*) from public.pending_orders where account_id=a.id and created_at>=date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')>=(r->>'max_requests_per_day')::int
+   then raise exception 'DAILY_REQUEST_LIMIT';end if;
    if new.infinity_pending_id is null and ((select count(*) from public.trades where account_id=a.id and parent_trade_id is null and infinity_pending_id is null and opened_at between clock_timestamp()-make_interval(secs=>(r->>'order_burst_window_seconds')::int) and clock_timestamp())+
      (select count(*) from public.pending_orders where account_id=a.id and created_at between clock_timestamp()-make_interval(secs=>(r->>'order_burst_window_seconds')::int) and clock_timestamp())) >= (r->>'order_burst_limit')::int then raise exception 'ORDER_BURST_LIMIT';end if;
    if exists(select 1 from public.infinity_v2_pauses where account_id=a.id and symbol=new.symbol and until_at>clock_timestamp()) then raise exception 'STOP_OUT_PAUSE';end if;
@@ -270,7 +294,7 @@ begin
    if (case when new.side='buy' then (case when tg_op='INSERT' then new.open_price else mark end)-new.sl
      else new.sl-(case when tg_op='INSERT' then new.open_price else mark end) end) < (p->>'spread')::numeric*(r->>'stop_spread_multiple')::numeric then raise exception 'STOP_TOO_CLOSE';end if;
    if new.initial_sl is null then
-     if clock_timestamp()>new.opened_at+make_interval(secs=>(r->>'stop_deadline_seconds')::int) and coalesce(current_setting('ipfx.auto_stop',true),'')<>'on' then raise exception 'OPENING_STOP_TOO_LATE';end if;
+     if coalesce((r->>'stop_required')::boolean,true) and clock_timestamp()>new.opened_at+make_interval(secs=>(r->>'stop_deadline_seconds')::int) and coalesce(current_setting('ipfx.auto_stop',true),'')<>'on' then raise exception 'OPENING_STOP_TOO_LATE';end if;
      new.initial_sl:=new.sl;new.initial_sl_at:=case when tg_op='INSERT' then new.opened_at else clock_timestamp() end;
      new.initial_risk_usd:=abs(new.open_price-new.sl)*new.initial_volume*scale;
    end if;
@@ -297,6 +321,8 @@ begin
  end loop;
  if margin>eq then raise exception 'INSUFFICIENT_MARGIN';end if;
  if tg_op='INSERT' and new.infinity_pending_id is null then perform public.infinity_v3_entry_check(a,new.symbol,proposed,'open');end if;
+ -- v3 Stage 1: no per-trade or total risk limit (size, margin and the loss limits are the only caps).
+ if (r->>'risk_limit')::boolean is false then return new;end if;
  if proposed>lim+0.000001 or group_risk>lim+0.000001 then raise exception 'COUNTED_TRADE_RISK_LIMIT';end if;
  if total>lim*(r->>'total_risk_multiple')::numeric+0.000001 then raise exception 'TOTAL_OPEN_RISK_LIMIT';end if;
  if widened then new.initial_risk_usd:=wrisk;end if;
@@ -321,6 +347,15 @@ begin
  if a.status<>'active' or a.access_revoked_at is not null then raise exception 'ACCOUNT_FROZEN';end if;
  if tg_op='INSERT' then
  if (select count(*) from public.pending_orders where account_id=a.id and status='pending')>=(a.infinity_rules_snapshot->>'max_pending_orders')::int then raise exception 'MAX_PENDING_ORDERS';end if;
+ -- v3 Stage 1 size limits (see infinity_v2_trade_guard)
+ if (a.infinity_rules_snapshot->>'max_lots_per_order') is not null and new.volume>coalesce((a.infinity_rules_snapshot->'max_lots_per_order_symbols'->>new.symbol)::numeric,(a.infinity_rules_snapshot->>'max_lots_per_order')::numeric)
+ then raise exception 'MAX_LOTS_PER_ORDER';end if;
+ if (a.infinity_rules_snapshot->>'max_open_and_pending') is not null and (select count(*) from public.trades where account_id=a.id and status='open')
+   +(select count(*) from public.pending_orders where account_id=a.id and status='pending')>=(a.infinity_rules_snapshot->>'max_open_and_pending')::int then raise exception 'MAX_PENDING_ORDERS';end if;
+ if (a.infinity_rules_snapshot->>'max_requests_per_day') is not null and
+   (select count(*) from public.trades where account_id=a.id and parent_trade_id is null and infinity_pending_id is null and opened_at>=date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')
+  +(select count(*) from public.pending_orders where account_id=a.id and created_at>=date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC')>=(a.infinity_rules_snapshot->>'max_requests_per_day')::int
+ then raise exception 'DAILY_REQUEST_LIMIT';end if;
  if ((select count(*) from public.trades where account_id=a.id and parent_trade_id is null and infinity_pending_id is null and opened_at between clock_timestamp()-make_interval(secs=>(a.infinity_rules_snapshot->>'order_burst_window_seconds')::int) and clock_timestamp())+
  (select count(*) from public.pending_orders where account_id=a.id and created_at between clock_timestamp()-make_interval(secs=>(a.infinity_rules_snapshot->>'order_burst_window_seconds')::int) and clock_timestamp()))>=(a.infinity_rules_snapshot->>'order_burst_limit')::int then raise exception 'ORDER_BURST_LIMIT';end if;
  end if;
@@ -904,7 +939,7 @@ begin
     'sl_deadline_seconds', (select sl_deadline_seconds from public.ab_settings limit 1),
     'accounts', coalesce((select jsonb_agg(jsonb_build_object(
         'id', a.id, 'status', a.status,
-        'rules_version',a.rules_version,'v2_stop_deadline_seconds',case when public.infinity_v2_family(a.rules_version) then (a.infinity_rules_snapshot->>'stop_deadline_seconds')::int end, 'balance', a.balance, 'starting_balance', a.starting_balance,
+        'rules_version',a.rules_version,'v2_stop_deadline_seconds',case when public.infinity_v2_family(a.rules_version) and coalesce((a.infinity_rules_snapshot->>'stop_required')::boolean,true) then (a.infinity_rules_snapshot->>'stop_deadline_seconds')::int end, 'balance', a.balance, 'starting_balance', a.starting_balance,
         'max_drawdown_pct', a.max_drawdown_pct, 'daily_loss_pct', a.daily_loss_pct, 'day_start_equity', a.day_start_equity,
         'day_start_date', a.day_start_date, 'drawdown_mode', a.drawdown_mode, 'trailing_peak', a.trailing_peak,
         'total_paid_out', a.total_paid_out, 'venue', a.venue, 'challenge_type', a.challenge_type,
@@ -938,6 +973,8 @@ begin
   if not public.infinity_v2_family(a.rules_version) then return jsonb_build_object('ok', false, 'reason', 'NOT_V2'); end if;
   if a.status <> 'active' or a.access_revoked_at is not null then return jsonb_build_object('ok', false, 'reason', 'ACCOUNT_FROZEN'); end if;
   r := a.infinity_rules_snapshot;
+  -- v3 Stage 1 needs no stop loss: the automatic stop is never placed there.
+  if (r->>'stop_required')::boolean is false then return jsonb_build_object('ok', false, 'reason', 'STOP_NOT_REQUIRED'); end if;
   p := public.infinity_v2_price(t.symbol);
   scale := public.infinity_v2_usd_scale(t.symbol);
   if p is null or scale is null or scale <= 0 or (p->>'spread')::numeric <= 0 then return jsonb_build_object('ok', false, 'reason', 'PRICE_UNAVAILABLE'); end if;

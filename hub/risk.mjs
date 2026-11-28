@@ -161,7 +161,8 @@ export class Risk {
     const now = Date.now();
     for (const t of this.trades.values()) {
       const a=this.accounts.get(t.account_id);
-      const deadline=a?.rules_version==='infinity_v2'?a.v2_stop_deadline_seconds:this.slDeadline;
+      // v2 family (v2, v3): the account's own deadline; null means no stop is required (v3 Stage 1).
+      const deadline=(a?.rules_version==='infinity_v2'||a?.rules_version==='infinity_v3')?a.v2_stop_deadline_seconds:this.slDeadline;
       if (deadline != null && t.sl == null && this.accounts.get(t.account_id)?.challenge_type === 'infinity' && now - Date.parse(t.opened_at) > deadline * 1000) this.flag(t.account_id, 'no_stop_loss');
     }
     for (const o of this.pending.values()) if (o.expires_at && Date.parse(o.expires_at) < now) this.flag(o.account_id, 'order_expiry');

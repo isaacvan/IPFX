@@ -1,7 +1,7 @@
 // Infinity v3 (December 2026 rules), real SQL in PGlite. Needs DEMO_TEST_DEPS like the other v2 database tests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { v2db, uid } from './helpers/infinity-v2-db.mjs';
+import { v2db, uid, read } from './helpers/infinity-v2-db.mjs';
 const skip = !process.env.DEMO_TEST_DEPS;
 
 const enableV3 = (db) => db.exec("update infinity_v2_settings set infinity_v3_enabled=true,v3_terms_version='test-v3',v3_cutover_at=clock_timestamp()-interval '1 day' where singleton");
@@ -29,20 +29,19 @@ test('v3 is gated: with v3 off a new Stage 1 run is still v2', { skip }, async (
   } finally { await db.close(); }
 });
 
-test('Stage 1 v3 takes the one-step preset: $10,000, 6% target, 3% daily, 4% drawdown locking at the start', { skip }, async () => {
+test('Stage 1 v3 (28 Nov 2026): $50,000, 8% target, 2.5% daily, 6% fixed drawdown, no stop or risk limit', { skip }, async () => {
   const { db, account } = await v2db();
   try {
     const a = await acct(db, (await account({ version: 'infinity_v3' })).id);
     assert.equal(a.rules_version, 'infinity_v3');
-    assert.deepEqual([a.starting_balance, a.balance, a.day_start_equity, a.trailing_peak].map(Number), [10000, 10000, 10000, 10000]);
-    assert.deepEqual([a.profit_target_pct, a.daily_loss_pct, a.max_drawdown_pct, a.max_risk_per_trade_pct].map(Number), [6, 3, 4, 2.5]);
-    assert.equal(a.drawdown_mode, 'trailing_balance_lock');
-    const floor = async (peak, bal) => Number((await db.query(`select public.infinity_dd_floor(a) f from (select (t #= hstore(array['trailing_peak','balance'],array[$1,$2]))::trading_accounts a from trading_accounts t where id=$3) z`.replace('(t #= hstore(array[\'trailing_peak\',\'balance\'],array[$1,$2]))::trading_accounts', 't'), [])).rows[0]?.f ?? NaN);
-    // drawdown floor: trails closed balance, then locks at the starting balance
-    await db.query('update trading_accounts set trailing_peak=10200,balance=10200 where id=$1', [a.id]);
-    assert.equal(Number((await db.query('select public.infinity_dd_floor(t) f from trading_accounts t where id=$1', [a.id])).rows[0].f), 9800);
-    await db.query('update trading_accounts set trailing_peak=10500,balance=10300 where id=$1', [a.id]);
-    assert.equal(Number((await db.query('select public.infinity_dd_floor(t) f from trading_accounts t where id=$1', [a.id])).rows[0].f), 10000);
+    assert.deepEqual([a.starting_balance, a.balance, a.day_start_equity, a.trailing_peak].map(Number), [50000, 50000, 50000, 50000]);
+    assert.deepEqual([a.profit_target_pct, a.daily_loss_pct, a.max_drawdown_pct].map(Number), [8, 2.5, 6]);
+    assert.equal(a.max_risk_per_trade_pct, null, 'no per-trade risk limit');
+    assert.equal(a.drawdown_mode, 'static');
+    assert.equal(a.infinity_rules_snapshot.stop_required, false);
+    assert.equal(a.infinity_rules_snapshot.daily_profit_cap_pct, 2);
+    await db.query('update trading_accounts set balance=52000 where id=$1', [a.id]);
+    assert.equal(Number((await db.query('select public.infinity_dd_floor(t) f from trading_accounts t where id=$1', [a.id])).rows[0].f), 47000, 'fixed: never trails');
   } finally { await db.close(); }
 });
 
@@ -60,17 +59,39 @@ test('existing v2 runs keep their rules after v3 goes live', { skip }, async () 
   } finally { await db.close(); }
 });
 
-test('Stage 1 v3 passes on 6% closed profit when flat: no counted-trade minimum, score or consistency', { skip }, async () => {
+test('Stage 1 v3 pass: profit above 2% in a day does not count toward the 8% target; losing days count in full', { skip }, async () => {
   const { db, account } = await v2db();
   try {
     const id = (await account({ version: 'infinity_v3' })).id; await backdate(db, id);
-    await closed(db, id, { r: 2, risk: 300 }); // +$600 in one day, one trade
-    await db.query('update trading_accounts set balance=10600 where id=$1', [id]);
-    const p = (await db.query('select public.infinity_v2_progress($1) p', [id])).rows[0].p;
-    assert.equal(p.version, 'infinity_v3');
-    assert.equal(p.eligible, true, JSON.stringify(p.unmet));
-    await db.query('update trading_accounts set balance=10599.99 where id=$1', [id]);
-    assert.ok((await db.query('select public.infinity_v2_progress($1) p', [id])).rows[0].p.unmet.includes('PROFIT_TARGET'));
+    const prog = async () => (await db.query('select public.infinity_v2_progress($1) p', [id])).rows[0].p;
+    await closed(db, id, { day: 5, r: 4, risk: 1000 }); // +$4,000 in one day: only $1,000 (2%) counts
+    await db.query('update trading_accounts set balance=54000 where id=$1', [id]);
+    let p = await prog();
+    assert.equal(p.version, 'infinity_v3'); assert.equal(Number(p.counted_profit), 1000);
+    assert.ok(p.unmet.includes('PROFIT_TARGET'), 'a one-day lottery win cannot pass');
+    for (const day of [4, 3, 2]) await closed(db, id, { day, r: 1, risk: 1000 }); // three more $1,000 days
+    await db.query('update trading_accounts set balance=57000 where id=$1', [id]);
+    p = await prog(); assert.equal(Number(p.counted_profit), 4000); assert.equal(p.eligible, true, JSON.stringify(p.unmet));
+    await closed(db, id, { day: 1, r: -1, risk: 500 }); // a losing day counts in full
+    await db.query('update trading_accounts set balance=56500 where id=$1', [id]);
+    p = await prog(); assert.equal(Number(p.counted_profit), 3500); assert.ok(p.unmet.includes('PROFIT_TARGET'));
+  } finally { await db.close(); }
+});
+
+test('Stage 1 v3 size limits: 50 lots per order (20 on gold); no stop needed, no risk limit; never an automatic stop', { skip }, async () => {
+  const { db, account } = await v2db();
+  try {
+    const id = (await account({ version: 'infinity_v3' })).id;
+    const open = (symbol, volume, price, sl = null) => db.query(`insert into trades(account_id,user_id,symbol,side,volume,open_price,sl,execution_rules_version) values($1,$2,$3,'buy',$4,$5,$6,'infinity_v3') returning *`, [id, uid, symbol, volume, price, sl]);
+    await assert.rejects(open('EURUSD', 50.01, 1.10005), /MAX_LOTS_PER_ORDER/);
+    await assert.rejects(open('XAUUSD', 20.01, 2000.1), /MAX_LOTS_PER_ORDER/);
+    const t = (await open('EURUSD', 1, 1.10005)).rows[0]; // no stop
+    assert.equal(t.status, 'open');
+    const big = (await open('EURUSD', 2, 1.10005, 1.08)).rows[0]; // a $4,000 (8%) risk stop: allowed on Stage 1
+    assert.equal(big.status, 'open');
+    const auto = (await db.query('select public.infinity_v2_auto_stop($1,5) r', [t.id])).rows[0].r;
+    assert.equal(auto.reason, 'STOP_NOT_REQUIRED');
+    await assert.rejects(open('EURUSD', 50, 1.10005), /INSUFFICIENT_MARGIN/, 'leverage 1:30 is the real size limit');
   } finally { await db.close(); }
 });
 
@@ -174,13 +195,19 @@ test('leverage caps the margin: FX at 1:30 for v3, unchanged 1:100 for v2', { sk
   } finally { await db.close(); }
 });
 
-test('breach enforcement understands the locking drawdown', { skip }, async () => {
+test('breach enforcement uses the fixed 6% drawdown on Stage 1', { skip }, async () => {
   const { db, account } = await v2db();
   try {
     const id = (await account({ version: 'infinity_v3' })).id;
-    await db.query('update trading_accounts set balance=10500,trailing_peak=10500 where id=$1', [id]);
+    await db.query('update trading_accounts set balance=52000,trailing_peak=52000 where id=$1', [id]);
     const r = (await db.query('select public.fn_enforce_infinity_from_quotes($1) r', [id])).rows[0].r;
     assert.equal(r.checked, true);
-    assert.equal(Number(r.dd_floor), 10000);
+    assert.equal(Number(r.dd_floor), 47000);
   } finally { await db.close(); }
+});
+
+test('engine-globals test helper matches the engine definitions', () => {
+  const src = read('supabase/functions/trading-engine/index.ts');
+  assert.match(src, /const v2Family = \(v\?: string \| null\) => v === "infinity_v2" \|\| v === "infinity_v3";/);
+  assert.match(src, /const v2StopDeadline = \(a: any\): number \| null => a\?\.infinity_rules_snapshot\?\.stop_required === false \? null : Number\(a\?\.infinity_rules_snapshot\?\.stop_deadline_seconds\);/);
 });

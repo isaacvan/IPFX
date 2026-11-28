@@ -203,6 +203,9 @@ const MIN_HOLD_SECONDS = 60;
 const RULES_V2_EFFECTIVE_MS = Date.parse("2026-10-01T00:00:00Z");
 // infinity_v3 (December 2026 rules) is a member of the v2 family: same pricing, guards and engine paths; its own snapshot.
 const v2Family = (v?: string | null) => v === "infinity_v2" || v === "infinity_v3";
+// Stop deadline for a v2-family run; null when its rules need no stop loss (v3 Stage 1: stop_required false).
+// deno-lint-ignore no-explicit-any
+const v2StopDeadline = (a: any): number | null => a?.infinity_rules_snapshot?.stop_required === false ? null : Number(a?.infinity_rules_snapshot?.stop_deadline_seconds);
 // December rules: automatic same-direction copying starts only after a Stage 2 pass (owner-chosen routes still apply).
 const autoCopyAllowed = (acct: { rules_version?: string | null; stage?: number | string | null }) => acct.rules_version !== "infinity_v3" || Number(acct.stage) >= 3;
 const rulesV2 = (acct: { created_at?: string | null; rules_version?: string }) =>
@@ -2476,7 +2479,7 @@ async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number
       // Infinity only: a trade still without a stop loss after the deadline gets one automatically, at the furthest
       // distance the per-trade risk limit allows (owner decision 13 Nov 2026; this replaced closing the trade and a
       // stop-loss strike). Only if no valid stop fits is the trade closed, and that no longer counts as a strike.
-      const slDeadline = sl === null && acct.challenge_type === "infinity" ? (v2Family(acct.rules_version) ? Number(acct.infinity_rules_snapshot?.stop_deadline_seconds) : await slDeadlineSeconds(db)) : null;
+      const slDeadline = sl === null && acct.challenge_type === "infinity" ? (v2Family(acct.rules_version) ? v2StopDeadline(acct) : await slDeadlineSeconds(db)) : null;
       // deno-lint-ignore no-explicit-any
       const openedAtMs = Date.parse(String((t as any).opened_at ?? ""));
       if (slDeadline != null && Number.isFinite(openedAtMs) && Date.now() - openedAtMs > slDeadline * 1000) {
@@ -2832,7 +2835,7 @@ async function statePayload(db: Db, acct: Acct, open: Tr[], equity: number, floa
     (isInfinityRun && Number(acct.stage) === 1 && !isDemoAccount(acct))
       ? db.rpc("fn_infinity_restart_offer", { p_account: acct.id }).then((r: { data: unknown; error: unknown }) => r.error ? null : r.data, () => null)
       : Promise.resolve(null),
-    isInfinityRun ? (v2Family(acct.rules_version) ? Promise.resolve(Number(acct.infinity_rules_snapshot?.stop_deadline_seconds)) : slDeadlineSeconds(db)) : Promise.resolve(null),
+    isInfinityRun ? (v2Family(acct.rules_version) ? Promise.resolve(v2StopDeadline(acct)) : slDeadlineSeconds(db)) : Promise.resolve(null),
     v2Family(acct.rules_version) ? db.from("infinity_v2_pricing_profiles").select("symbol,min_lot") : Promise.resolve({data: undefined}),
   ]);
   for (const e of eventsRes.data ?? []) {

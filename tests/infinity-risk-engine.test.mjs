@@ -1,3 +1,4 @@
+import './helpers/engine-globals.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import{stripTypeScriptTypes}from'node:module';
 const source=fs.readFileSync(new URL('../supabase/functions/trading-engine/index.ts',import.meta.url),'utf8');
 const enforceSource=source.slice(source.indexOf('async function enforce('),source.indexOf('async function usedMarginUsd('));
