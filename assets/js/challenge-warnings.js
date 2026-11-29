@@ -82,6 +82,42 @@
   function checklist(state){
     const a=state&&state.account;
     if(!a||a.is_demo||a.challenge_type!=='infinity'||Number(a.stage)>3)return null;
+    // Infinity v3 (December 2026 rules): Stage 1 is one step with no stop or risk limit; Stages 2-3 add days, top-3, lifetime score
+    // and conduct pauses. Rows and "read before trading" lines come from the account's saved rules.
+    if(a.rules_version==='infinity_v3'){
+      const Q3=a.infinity_v2||(a.progress&&a.progress.qualification)||{},R3=Q3.rules||{},L3=a.limits||{},stage3=Number(a.stage);
+      const start3=number(a.starting_balance),pc=v=>Number(v)+'%',min=v=>Number(v)/60,f1=v=>Number.isInteger(Number(v))?Number(v).toFixed(1):String(Number(v));
+      const rows3=[],read3=[],add3=(id,text,done)=>{rows3.push({id,text,done:done===true});};
+      const target3=number(Q3.target),profit3=number(Q3.counted_profit),n3=number(Q3.n);
+      const dl3=number(L3.daily_loss_allowance_usd)>0?number(L3.daily_loss_allowance_usd):start3*number(R3.daily_loss_pct)/100,dd3=number(L3.drawdown_allowance_usd)>0?number(L3.drawdown_allowance_usd):start3*number(R3.max_drawdown_pct)/100;
+      if(target3>0)add3('target',`Counted profit: ${money(profit3)} / ${money(target3)} target`,profit3>=target3);
+      if(number(R3.min_counted_trades)>0)add3('trades',`Counted trades this stage: ${Number.isFinite(n3)?n3:'awaiting verification'} / ${R3.min_counted_trades}`,n3>=number(R3.min_counted_trades));
+      if(number(R3.min_trading_days)>0)add3('days',`Trading days this stage: ${number(Q3.days)||0} / ${R3.min_trading_days}`,number(Q3.days)>=number(R3.min_trading_days));
+      if(R3.stage_score!=null)add3('score',`Stage consistency score: ${Number.isFinite(number(Q3.score))?number(Q3.score).toFixed(2):'awaiting verification'} / ${f1(R3.stage_score)}`,number(Q3.score)>=number(R3.stage_score));
+      if(R3.lifetime_score!=null)add3('overall',`Lifetime consistency score: ${Number.isFinite(number(Q3.lifetime_score))?number(Q3.lifetime_score).toFixed(2):'awaiting verification'} / ${f1(R3.lifetime_score)}`,number(Q3.lifetime_score)>=number(R3.lifetime_score));
+      if(R3.best_day_share!=null){const best=number(Q3.best_day_share);add3('consistency',`Best-day share: ${Number.isFinite(best)?(best*100).toFixed(1)+'%':'not yet measurable'} / ${(R3.best_day_share*100).toFixed(0)}% maximum`,Number.isFinite(best)&&best<=number(R3.best_day_share));}
+      if(R3.top3_share!=null){const top=number(Q3.top3_share);add3('top3',`Top 3 wins: ${Number.isFinite(top)?(top*100).toFixed(1)+'%':'not yet measurable'} / ${(R3.top3_share*100).toFixed(0)}% maximum`,Number.isFinite(top)&&top<=number(R3.top3_share));}
+      add3('flat',`Open positions: ${(state.open_trades||[]).length} — close all before promotion`,(state.open_trades||[]).length===0&&!(state.pending_orders||[]).length);
+      add3('standing','Account in good standing',a.status==='active');
+      if(Q3.identity_required===true)add3('identity','Verify your identity to move up to Stage 3 (you keep trading meanwhile)',false);
+      add3('server',Q3.eligible===true?'Server progression checks verified':'Server progression checks still pending',Q3.eligible===true);
+      if(stage3===1){
+        const cap=number(R3.daily_profit_cap_pct)>0?start3*number(R3.daily_profit_cap_pct)/100:null;
+        read3.push(`To pass: make ${money(target3)} profit, then close every trade. No minimum trades, days or score.`);
+        if(cap)read3.push(`Only ${money(cap)} of profit per day (00:00 to 00:00 UTC, by closing time) counts toward the target, so passing takes at least ${Math.ceil(number(R3.target_pct)/number(R3.daily_profit_cap_pct))} winning days. Losing days count in full.`);
+        read3.push(`No stop loss is needed and there is no per-trade risk limit. At most ${R3.max_lots_per_order||50} lots per order${R3.max_lots_per_order_symbols&&R3.max_lots_per_order_symbols.XAUUSD?' ('+R3.max_lots_per_order_symbols.XAUUSD+' on gold)':''} and ${R3.max_open_and_pending||100} open positions and pending orders together. Leverage limits your margin.`);
+        read3.push(`The run ends if you lose ${money(dl3)} in one day (from your closed balance at 00:00 UTC) or your equity falls below ${money(start3-dd3)}, a fixed floor. Open trades count. You can start one new Stage 1 each month.`);
+      }else{
+        read3.push(`To pass: make ${money(target3)} profit with at least ${R3.min_counted_trades} counted trades over ${R3.min_trading_days} trading days, a consistency score of ${f1(R3.stage_score)} this stage and ${f1(R3.lifetime_score)} lifetime, no day over ${pc(R3.best_day_share*100)} and your 3 biggest wins at most ${pc(R3.top3_share*100)} of your profit. Then close every trade.`);
+        const base3=number(L3.base_risk_per_trade_usd)>0?number(L3.base_risk_per_trade_usd):start3*number(R3.risk_pct)/100;
+        read3.push(`Every trade needs a stop-loss within ${R3.stop_deadline_seconds||30}s, at least ${R3.stop_spread_multiple||8}× the spread away. Risk up to ${money(base3)} per counted trade and ${money(base3*number(R3.total_risk_multiple||3))} across open trades; after 5 trades, at most ${R3.size_jump_multiple||1.5}× your usual risk.`);
+        read3.push(`Profit counts only on trades held ${min(R3.min_hold_seconds||300)} minutes or more; crypto and JPN225 profit never counts. Losses always count.`);
+        read3.push(`Pauses: ${min(R3.stop_pause_seconds||600)} minutes on an instrument after a stop-out, ${min(R3.cooldown_after_loss_seconds||900)} minutes after a losing trade, and the rest of the day after ${R3.daily_pause_losses||3} losses or a ${pc(R3.daily_pause_pct||2)} loss. No trading ${R3.news_blackout_minutes||5} minutes either side of high-impact news, and no new orders 21:55–22:15 UTC.`);
+        read3.push(`The run ends if you lose ${money(dl3)} in one day (from your closed balance at 00:00 UTC) or your equity falls below ${money(start3-dd3)}, a fixed floor. Open trades count.`);
+      }
+      read3.push('Trade your own account with your own decisions: no sharing, copying or hedging with others.');
+      return {stage:stage3,rows:rows3,read:read3,key:'stage-read-iv3:'+a.id+':'+JSON.stringify(read3),available:Q3.applies===true&&!!Q3.rules,ready:Q3.applies===true&&Q3.eligible===true&&rows3.every(r=>r.done)};
+    }
     // Infinity v2 accounts: their own rows and their own six short "read before trading" lines, all from the account's saved rules.
     if(a.rules_version==='infinity_v2'){
       const Q2=a.infinity_v2||(a.progress&&a.progress.qualification)||{},R2=Q2.rules||{},L2=a.limits||{};

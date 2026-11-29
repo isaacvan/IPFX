@@ -9,5 +9,5 @@ test('v2 stop hint is inserted after the trade row, never inside the lot control
   assert.match(js, /row\.insertAdjacentElement\('afterend',hint\)/);
   assert.doesNotMatch(js, /ord-lots'\)\?\.parentElement\?\.parentElement\?\.appendChild\(hint\)/);
   assert.match(html, /class="op-trade-row"[^>]*>[\s\S]*?id="ord-lots"/, 'the lots input lives inside .op-trade-row');
-  assert.match(html, /infinity-v2-ui\.js\?v=20261102a/);
+  assert.match(html, /infinity-v2-ui\.js\?v=20261129a/);
 });

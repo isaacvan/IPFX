@@ -71,13 +71,13 @@ test('chatbot: four Infinity v2 answers exist and every v1 rule answer carries t
   assert.equal((mig.match(/edited_by_owner is not true/g) || []).length, 5, 'four upserts and the note update never overwrite an owner-edited answer');
 });
 
-test('monthly restart notice: only v1 traders with a restart left, dismissible, opens the same agreement dialog', () => {
+test('monthly restart notice: only traders on older rules with a restart left, dismissible, opens the same agreement dialog', () => {
   const js = read('assets/js/infinity-restart.js');
-  assert.match(js, /acct\.rules_version !== 'infinity_v2'/);
+  assert.match(js, /acct\.rules_version !== \(isV3\(\) \? 'infinity_v3' : 'infinity_v2'\)/, 'v1 runs (and v2 runs once v3 is live)');
   assert.match(js, /left > 0 && !noteDismissed\(\)/);
-  assert.match(js, /Keep my run/); assert.match(js, /Restart on v2/);
+  assert.match(js, /Keep my run/); assert.match(js, /Restart on v2/); assert.match(js, /'Restart on ' \+ \(isV3\(\) \? 'v3' : 'v2'\)/);
   assert.match(js, /else \{ note\.hidden = true; open\(\); \}/, 'restart goes through the two-step agree dialog, never directly');
-  assert.match(read('trading.html'), /infinity-restart\.js\?v=20261107a/);
+  assert.match(read('trading.html'), /infinity-restart\.js\?v=20261129a/);
 });
 
 test('sign-up / pre-register form records the current published Terms and Privacy versions and links the live pages', () => {
@@ -96,8 +96,8 @@ test('IPFX Markets v2 view: how-it-works guide, limit meters, first-time prompt,
   for (const k of ['stop_deadline_seconds', 'stop_spread_multiple', 'sl_strikes_max', 'total_risk_multiple', 'min_hold_seconds', 'stop_pause_seconds', 'group_gap_minutes', 'daily_loss_pct', 'max_drawdown_pct', 'risk_pct', 'target_pct', 'min_counted_trades', 'best_day_share'])
     assert.ok(ui.includes(k), 'guide reads ' + k + ' from the saved rules');
     assert.match(ui, /#iv2Overall\[hidden\]\{display:none\}/, 'the score chip really hides on v1 and demo accounts');
-  assert.match(read('trading.html'), /infinity-v2-ui\.js\?v=20261102a/);
-  const w=read('assets/js/challenge-warnings.js');assert.match(w,/rules_version==='infinity_v2'/);assert.match(w,/stage-read-iv2:/);assert.match(read('trading.html'), /challenge-warnings\.js\?v=20261113a/);
+  assert.match(read('trading.html'), /infinity-v2-ui\.js\?v=20261129a/);
+  const w=read('assets/js/challenge-warnings.js');assert.match(w,/rules_version==='infinity_v2'/);assert.match(w,/stage-read-iv2:/);assert.match(read('trading.html'), /challenge-warnings\.js\?v=20261129a/);
 });
 
 test('restart eligibility: traders who already hold an Infinity run skip identity and KYC in both the engine status and the database restart', () => {

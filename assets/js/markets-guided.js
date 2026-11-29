@@ -43,7 +43,7 @@
   const optional = () => acct()?.challenge_type === 'infinity' && deadline() != null;
   const sending = () => !optional() || autoStop || manualStopPrice;     // does the next order carry a stop?
   const strikes = () => { const a = acct() || {}; return { n: +a.sl_strikes || 0, max: +a.sl_strikes_max || +a.infinity_v2?.rules?.sl_strikes_max || 3 }; };
-  const v2 = () => acct()?.rules_version === 'infinity_v2';
+  const v2 = () => ['infinity_v2', 'infinity_v3'].includes(acct()?.rules_version);   // the v2 family (v3 = December 2026 rules)
   const on = () => { const a = acct(); return !!(a && lim().require_stop_loss && !a.is_demo && a.status === 'active' && !isFut()); };
   const quote = () => liveQuotesBySymbol.get(execSymbol(activeSym)) || null;
   const mid = () => { const q = quote(); return q ? (q.bid + q.ask) / 2 : (typeof ordMidPrice === 'number' ? ordMidPrice : 0); };
@@ -53,7 +53,7 @@
   const pipSize = () => (/JPY$/.test(short()) ? 0.01 : category() === 'forex' ? 0.0001 : category() === 'crypto' ? 1 : category() === 'metals' ? 0.1 : 1);
   const unit = () => (category() === 'forex' ? 'pips' : 'points');
   const digits = () => { const q = quote(); return q && Number.isInteger(q.digits) ? q.digits : (/JPY$/.test(short()) ? 3 : category() === 'forex' ? 5 : 2); };
-  const minDist = () => acct()?.rules_version==='infinity_v2' ? (quote()?.spread||0)*Number(acct().infinity_v2?.rules?.stop_spread_multiple||8) : mid() * 0.0002;
+  const minDist = () => v2() ? (quote()?.spread||0)*Number(acct().infinity_v2?.rules?.stop_spread_multiple||8) : mid() * 0.0002;
   const defaultDist = () => {
     const suggested = mid() * (category() === 'crypto' ? 0.008 : category() === 'metals' || category() === 'indices' ? 0.0025 : 0.002);
     const cost = perLot(1), available = budget();
@@ -62,7 +62,7 @@
     // leaving both buttons blocked before the trader had even touched the ticket.
     const precision = 10 ** digits();
     const fitted=Math.min(suggested, Math.floor((available / (cost * minLot()) - slipPad()) * precision + 1e-9) / precision);   // sizing adds half a spread
-    return acct()?.rules_version==='infinity_v2'?Math.max(minDist(),fitted):fitted;
+    return v2()?Math.max(minDist(),fitted):fitted;
   };
   const dist = () => (stopPips != null && stopPips > 0 ? stopPips * pipSize() : defaultDist());
   const perLot = (d) => { const conv = clientUsdPerQuote(symMeta(activeSym).quoteCurrency); return conv == null || !(d > 0) ? null : d * contractSizeFor(activeSym) * conv; };
@@ -96,9 +96,9 @@
   const slipPad = () => { const q = quote(); return q ? Math.max(0, q.ask - q.bid) / 2 : 0; };
   const usd = (v) => '$' + (+v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // The ticket suggests the largest size the risk limit allows, but the trader can always type a smaller one (never a larger one).
-  const syncUser = () => { if (lastSet != null && Math.abs(ordLots - lastSet) > 1e-9) userLots = acct()?.rules_version==='infinity_v2'?Math.round(ordLots/minLot())*minLot():Math.round(ordLots * 100) / 100; };
+  const syncUser = () => { if (lastSet != null && Math.abs(ordLots - lastSet) > 1e-9) userLots = v2()?Math.round(ordLots/minLot())*minLot():Math.round(ordLots * 100) / 100; };
   const useLots = (max) => (max == null || max < minLot() ? null : userLots != null ? Math.max(minLot(), Math.min(userLots, max)) : max);
-  const lotsFor = (d, side = null) => { const p = perLot(d > 0 ? d + slipPad() : d), b = budget(side); return p && b ? +(acct()?.rules_version==='infinity_v2'?Math.floor((b/p)/minLot()+1e-9)*minLot():Math.floor((b / p) * 100 + 1e-9) / 100).toFixed(3) : null; };
+  const lotsFor = (d, side = null) => { const p = perLot(d > 0 ? d + slipPad() : d), b = budget(side); return p && b ? +(v2()?Math.floor((b/p)/minLot()+1e-9)*minLot():Math.floor((b / p) * 100 + 1e-9) / 100).toFixed(3) : null; };
   // When the limit for one trade idea or for all open trades is what stops this order, say so in plain words.
   const roomWhy = (side) => {
     const c = cap(), m = multiple(); if (c == null || !m) return null;
@@ -139,7 +139,7 @@
     if (viewOnly) out.unshift({ ok: false, text: 'View-only instrument', why: viewOnly });   // listed first so it is the reason shown
     const fresh = typeof feedFresh !== 'function' || feedFresh();
     out.push({ ok: fresh, text: 'Prices live', why: 'Prices reconnecting… orders resume automatically' });
-    if(acct()?.rules_version==='infinity_v2' && window.ipfxInfinityV2){const left=window.ipfxInfinityV2.pause();out.push({ok:left===0,text:'Stop-out pause',why:left+' seconds remaining'});}
+    if(v2() && window.ipfxInfinityV2){const left=window.ipfxInfinityV2.pause();out.push({ok:left===0,text:'Stop-out pause',why:left+' seconds remaining'});}
     const capMsg = typeof dailyCapMessage === 'function' ? dailyCapMessage() : null;
     out.push({ ok: !capMsg && a && a.status === 'active', text: 'Trading open', why: capMsg || 'Account is not active' });
     return out;

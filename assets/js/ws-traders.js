@@ -26,14 +26,14 @@
   const cap = (txt, cls) => `<span class="cap ${cls || ''}">${esc(txt)}</span>`;
   const statusCap = (t) => cap(t.status, t.status === 'active' ? 'green' : t.status === 'breached' ? 'red' : t.status === 'passed' ? 'blue' : '');
   // Which Infinity rules a run is on. A restarted trader's old run is kept and shown separately, never mixed into the new one's numbers.
-  const rulesName = (v) => (v === 'infinity_v2' ? 'Infinity v2' : v === 'infinity_v1' ? 'Infinity v1' : '');
-  const rulesCap = (v) => (v === 'infinity_v2' ? cap('v2', 'green') : v === 'infinity_v1' ? cap('v1', '') : '');
+  const rulesName = (v) => (v === 'infinity_v3' ? 'Infinity v3' : v === 'infinity_v2' ? 'Infinity v2' : v === 'infinity_v1' ? 'Infinity v1' : '');
+  const rulesCap = (v) => (v === 'infinity_v3' ? cap('v3', 'green') : v === 'infinity_v2' ? cap('v2', 'green') : v === 'infinity_v1' ? cap('v1', '') : '');
   const prevRuns = (t) => t.previous_runs || [];
   // Accounts with every stage box ticked right now (server check 'stage_ready'), waiting for the team to approve the move up.
   let ready = {}, readyChecked = false;
   const isReady = (t) => !!ready[t.account_id] && Number(t.stage) === 1;
   const PRED = { All: () => true, Active: (t) => t.status === 'active', Breached: (t) => t.status === 'breached', 'A-book': (t) => inA(t), 'Risk no-go': (t) => t.detector?.state === 'RISK_NO_GO',
-    '100+ trades': (t) => Number(t.stats?.trades) >= 100, 'Reached Stage 2': (t) => isReady(t), 'Infinity v2': (t) => t.rules_version === 'infinity_v2', 'Infinity v1': (t) => t.rules_version === 'infinity_v1', Restarted: (t) => prevRuns(t).length > 0 };
+    '100+ trades': (t) => Number(t.stats?.trades) >= 100, 'Reached Stage 2': (t) => isReady(t), 'Infinity v2': (t) => t.rules_version === 'infinity_v2', 'Infinity v3': (t) => t.rules_version === 'infinity_v3', 'Infinity v1': (t) => t.rules_version === 'infinity_v1', Restarted: (t) => prevRuns(t).length > 0 };
   const bookCap = (t) => inA(t) ? cap('A-book', 'blue') : cap('B-book', 'orange');
   const stageText = (t) => (t.phase === 'funded' ? 'Funded' : 'Stage ' + (t.stage || 1)) + (t.challenge_type && t.challenge_type !== 'infinity' ? ' · ' + t.challenge_type : '');
 

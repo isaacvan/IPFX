@@ -84,6 +84,13 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
   function openTrades() { try { return (typeof selectedAccountMode !== 'undefined' && selectedAccountMode === 'challenge' && engineState && Array.isArray(engineState.open_trades)) ? engineState.open_trades.length : 0; } catch (_) { return 0; } }
   function signedIn() { try { return typeof hasSession === 'function' && hasSession(); } catch (_) { return false; } }
   function isLive() { return !!(status && status.v2_enabled === true); }
+  // Which rules a new run gets: the server's current_version (v3 from the December cutover, else v2).
+  function isV3() { return !!(status && status.current_version === 'infinity_v3' && status.v3_rules); }
+  function curName() { return isV3() ? 'Infinity v3' : 'Infinity v2'; }
+  function curRules() { return isV3() ? status.v3_rules : status?.v2_rules; }
+  function curTerms() { return isV3() ? status.v3_terms_version : status?.v2_terms_version; }
+  function curStart() { const s1 = curRules()?.stages?.['1']; return '$' + Number(s1?.starting_balance || 1000).toLocaleString('en-US'); }
+  function rulesUrl() { return isV3() ? 'https://ipfxcapital.com/infinity.html' : RULES_URL; }
 
   async function call(body) {
     const tok = await freshToken();
@@ -121,10 +128,12 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
     const acct = typeof engineState !== 'undefined' && engineState ? engineState.account : null;
     const challenge = typeof selectedAccountMode === 'undefined' || selectedAccountMode === 'challenge';
     const left = status ? Number(status.attempts_left || 0) : 0;
-    const v1Run = !!(acct && acct.challenge_type === 'infinity' && acct.rules_version !== 'infinity_v2' && !acct.is_demo);
+    const v1Run = !!(acct && acct.challenge_type === 'infinity' && acct.rules_version !== (isV3() ? 'infinity_v3' : 'infinity_v2') && !acct.is_demo);   // a run on older rules
     const dlg = document.getElementById('rsDialog');
     const show = !PREVIEW && signedIn() && isLive() && challenge && v1Run && left > 0 && !noteDismissed() && !(dlg && dlg.open);
-    if (show) n.querySelector('b').textContent = 'Your ' + monthLabel() + ' restart is ready';
+    if (show) { n.querySelector('b').textContent = 'Your ' + monthLabel() + ' restart is ready';
+      n.querySelector('.rs-note-tx span').textContent = 'You have 1 restart this month: start a fresh ' + curName() + ' run from Stage 1' + (isV3() ? ' on a ' + curStart() + ' account' : '') + ', or keep your current run.';
+      n.querySelector('[data-note="restart"]').textContent = 'Restart on ' + (isV3() ? 'v3' : 'v2'); }
     n.hidden = !show;
   }
 
@@ -144,9 +153,9 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
       <div class="rs-bd">
         <div class="rs-chip ${left > 0 ? '' : 'none'}">${left > 0 ? `${left} of ${cap} restart${cap === 1 ? '' : 's'} left this month` : `No restarts left this month · next on ${nextMonthLabel()}`}</div>
         <ul class="rs-list">
-          <li><span class="rs-dot">1</span><span><b>You start from zero.</b> A new $1,000 Stage 1 account with a fresh balance and limits.</span></li>
+          <li><span class="rs-dot">1</span><span><b>You start from zero.</b> A new ${curStart()} Stage 1 account with a fresh balance and limits.</span></li>
           <li><span class="rs-dot">2</span><span><b>Your current run ends.</b> It is archived and its progress does not carry over.</span></li>
-          <li><span class="rs-dot">3</span><span><b>Your new run is on Infinity v2.</b> You'll see the new requirements next.</span></li>
+          <li><span class="rs-dot">3</span><span><b>Your new run is on ${curName()}.</b> You'll see the new requirements next.</span></li>
           <li><span class="rs-dot">4</span><span><b>One restart a month.</b> Restarts reset on the 1st of each month.</span></li>
         </ul>
         ${open > 0 ? `<div class="rs-warn">Close your ${open} open trade${open === 1 ? '' : 's'} first, then restart.</div>` : ''}
@@ -156,7 +165,42 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
         <button class="rs-btn pri" type="button" data-rs="next" ${can ? '' : 'disabled'}>Continue</button></div>`;
   }
 
+  // v3 rules table: Stage 1 is one step with no stop or risk limit; Stages 2-3 prove the edge; Stage 4 is agreed with the trader.
+  function viewRulesV3() {
+    const r=status.v3_rules, ss=r.stages, money=v=>'$'+Number(v).toLocaleString('en-US');
+    const cells=fn=>[1,2,3,4].map(i=>'<td>'+fn(ss[String(i)],i)+'</td>').join('');
+    const s1=ss['1'];
+    const table='<tr><td>Account</td>'+cells((s,i)=>money(s.starting_balance)+(i===4?' default':''))+'</tr>'+
+      '<tr><td>Profit target</td>'+cells(s=>s.target_pct?s.target_pct+'%':'—')+'</tr>'+
+      '<tr><td>Counted trades / days</td>'+cells(s=>s.min_counted_trades?s.min_counted_trades+' / '+s.min_trading_days+' days':'—')+'</tr>'+
+      '<tr><td>Consistency score</td>'+cells(s=>[s.stage_score==null?'':s.stage_score+' this stage',s.lifetime_score==null?'':s.lifetime_score+' lifetime'].filter(Boolean).join('; ')||'—')+'</tr>'+
+      '<tr><td>Daily loss / max DD</td>'+cells(s=>s.daily_loss_pct+'% / '+s.max_drawdown_pct+'%'+(s.drawdown_mode==='static'?' fixed':''))+'</tr>'+
+      '<tr><td>Stop loss · risk</td>'+cells(s=>s.stop_required===false?'Not needed · no limit':'Required · '+s.risk_pct+'%')+'</tr>';
+    return `${header('Infinity v3 challenge rules', 'Your new run will use these requirements.')}${stepsBar()}
+      <div class="rs-bd">
+        <table class="rs-tbl" aria-label="Infinity v3 stage requirements">
+          <thead><tr><th></th><th>Stage 1</th><th>Stage 2</th><th>Stage 3</th><th>Stage 4</th></tr></thead>
+          <tbody>${table}</tbody>
+        </table>
+        <div class="rs-sub">Key rules</div>
+        <ul class="rs-rules">
+          <li>Stage 1 is one step: reach ${s1.target_pct}% with no stop loss or risk limit needed. Only ${s1.daily_profit_cap_pct}% of profit a day counts toward the target.</li>
+          <li>Stage 1 size limits: ${s1.max_lots_per_order} lots per order (${s1.max_lots_per_order_symbols?.XAUUSD||20} on gold), ${s1.max_open_and_pending} open positions and pending orders.</li>
+          <li>Stages 2 and 3: stop loss on every trade, ${ss['2'].risk_pct}% risk, at least ${ss['2'].min_trading_days} and ${ss['3'].min_trading_days} trading days, a score worked out per trading day, and no lucky single day or handful of wins.</li>
+          <li>Stages 2 and 3: pauses after losses and stop-outs, and no trading ${ss['2'].news_blackout_minutes} minutes either side of high-impact news.</li>
+          <li>Stage 4 is agreed with you, with rules more lenient than Stage 3.</li>
+          <li>One new Stage 1 each calendar month.</li>
+        </ul>
+        <p style="margin:10px 0 0"><a class="rs-link" href="${rulesUrl()}" target="_blank" rel="noopener noreferrer">Read the full rules and FAQ</a></p>
+        <label class="rs-agree"><input type="checkbox" id="rsAgree"><span>I have read and agree to the <b>Infinity v3</b> rules and the updated Terms.</span></label>
+        <div class="rs-err" id="rsErr" role="alert"></div>
+      </div>
+      <div class="rs-ft"><button class="rs-btn" type="button" data-rs="back">Back</button>
+        <button class="rs-btn pri" type="button" data-rs="go" id="rsGo" disabled>Agree and restart</button></div>`;
+  }
+
   function viewRules() {
+    if (isV3()) return viewRulesV3();
     const r=status?.v2_rules, ss=r?.stages;
     if(!ss)return header('Infinity v2 rules unavailable','Close this dialog and try again.')+'<button class="rs-btn" data-rs="close">Close</button>';
     const cells=fn=>[1,2,3,4].map(i=>'<td>'+fn(ss[String(i)],i)+'</td>').join('');
@@ -192,7 +236,7 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
     return `${header('Restart Infinity Challenge', preview ? 'Preview only: nothing was changed.' : 'Your new run is ready.')}
       <div class="rs-bd"><div class="rs-done"><div class="ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
         <h3>${preview ? 'Preview complete' : 'You\'re restarted'}</h3>
-        <p>${preview ? 'In the live version this creates a new Stage 1 account on Infinity v2.' : 'Stage 1 · $1,000 · Infinity v2. Good trading!'}</p></div></div>
+        <p>${preview ? 'In the live version this creates a new Stage 1 account on ' + curName() + '.' : 'Stage 1 · ' + curStart() + ' · ' + curName() + '. Good trading!'}</p></div></div>
       <div class="rs-ft"><button class="rs-btn pri" type="button" data-rs="finish">${preview ? 'Close' : 'Start trading'}</button></div>`;
   }
 
@@ -219,14 +263,14 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
     if (PREVIEW) { step = 4; render(); return; }            // preview never touches an account
     busy = true; go.disabled = true; go.textContent = 'Restarting…'; err.textContent = '';
     try {
-      let r = await call({ action: 'restart_infinity', rules_version: 'infinity_v2', accept_terms: true, terms_version: status?.v2_terms_version, confirm_age: true });
+      let r = await call({ action: 'restart_infinity', rules_version: isV3() ? 'infinity_v3' : 'infinity_v2', accept_terms: true, terms_version: curTerms(), confirm_age: true });
       if (!r.ok && r.status === 400 && /unknown action/i.test(String(r.j.error || ''))) {
         // Server without the new action yet: only a run that has already ended can use the existing restart.
         if (status && status.has_active) throw new Error('Restarting an active run is not available yet. Please try again shortly.');
         r = await call({ action: 'claim_infinity', confirm_age: true });
       }
       if (!r.ok) throw new Error(r.j.error || 'The restart could not be completed. Nothing was changed.');
-      status = null; step = 3; render();
+      step = 3; render(); status = null;   // the done screen names the version and account size first
       try { if (typeof selectedAccountMode !== 'undefined') { selectedAccountMode = 'challenge'; localStorage.setItem('ipfx-account-mode', 'challenge'); } } catch (_) {}
       try { if (typeof engineCall === 'function') await engineCall({ action: 'state' }); } catch (_) {}
       loadStatus(true).then(renderButton);

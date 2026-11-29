@@ -15,7 +15,7 @@ function pendingFixture(){
   {id:'foreign-order',account_id:'demo',user_id:'other',status:'pending'},
   {id:'filled-order',account_id:'demo',user_id:'owner',status:'filled'}],audit=[];
  const c=vm.createContext({action:'cancel_pending',body:{},acct:{id:'demo'},user:{id:'owner'},state:{open:[],equity:1000,floating:0},clientIp:'synthetic',
-  err:(error,status=400)=>({ok:false,error,status}),jsonOk:data=>({ok:true,...data}),statePayload:async()=>({pending_orders:rows.filter(r=>r.account_id==='demo'&&r.status==='pending')}),logAudit:async(_db,event)=>audit.push(event),
+  err:(error,status=400)=>({ok:false,error,status}),jsonOk:data=>({ok:true,...data}),statePayload:async()=>({pending_orders:rows.filter(r=>r.account_id==='demo'&&r.status==='pending')}),logAudit:async(_db,event)=>audit.push(event),copyEmit:()=>{},clientTs:()=>null,reqAt:Date.now(),
   db:{from:table=>{assert.equal(table,'pending_orders');let patch;const filters=[];return{update(value){patch=value;return this;},eq(key,value){filters.push([key,value]);return this;},async select(){const data=rows.filter(row=>filters.every(([key,value])=>row[key]===value));data.forEach(row=>Object.assign(row,patch));return{data};}};}}});
  vm.runInContext('async function cancel(){'+cancelBlock+'}',c);return{c,rows,audit};
 }
