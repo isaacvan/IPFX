@@ -62,7 +62,8 @@ const candles = createCandles({ store: ticks, log });
 const candleLimit = rateLimiter({ perMinute: Number(env.CANDLE_RATE_PER_MIN) || 120 });   // per IP; the env override is only for load tests
 let lastIngestAt = 0;
 // Copier v2: engine trade events -> shadow model / IBKR bridge (copier.mjs). News calendar for the +-2 minute blackout.
-const news = new News({ path: join(STATE_DIR, 'news.json'), log });
+// The same calendar feeds the Infinity v3 Stage 2/3 news blackout in the database (news_hub_save).
+const news = new News({ path: join(STATE_DIR, 'news.json'), log, save: (events) => rpc('news_hub_save', { p_events: events }) });
 const copier = new Copier({ quotes, rpc, log, news, risk });
 
 function ingest(list) {

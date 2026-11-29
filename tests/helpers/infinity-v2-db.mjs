@@ -112,7 +112,7 @@ export async function v2db({adapters=true,restart=true,v3=true}={}){
   // December 2026 rules (infinity_v3). Loaded by default so every v2 test also checks the generalised functions.
   await db.exec(`alter table symbol_specs add column if not exists asset_class text;
    update symbol_specs set asset_class=case when symbol like 'XA%' then 'metal' else 'forex' end;
-   create table if not exists macro_calendar_events(provider text,provider_event_id text,event_at timestamptz,currency text,importance smallint,event_name text,primary key(provider,provider_event_id));
+   create table if not exists macro_calendar_events(provider text,provider_event_id text,event_at timestamptz,country text,currency text,category text,importance smallint,event_name text,source_url text,raw jsonb not null default '{}',synced_at timestamptz not null default now(),primary key(provider,provider_event_id));
    insert into platform_legal_documents(version,kind,document_url) values('test-v3','terms','/legal/test-v3.html') on conflict do nothing;`);
   await db.exec(sqlFile('20261127100000_infinity_v3_foundation'));
  }

@@ -41,8 +41,8 @@ insert into public.infinity_rules_versions(id, rules) values ('infinity_v3', $js
   "3":{"starting_balance":10000,"target_pct":6,"daily_loss_pct":3,"max_drawdown_pct":8,"drawdown_mode":"static","risk_pct":0.5,
        "min_counted_trades":60,"min_trading_days":15,"stage_score":1.5,"lifetime_score":3.0,"combined_score":null,"best_day_share":0.35,"top3_share":0.40,
        "cooldown_after_loss_seconds":900,"daily_pause_losses":3,"daily_pause_pct":2,"news_blackout_minutes":5,"rollover_blackout":["21:55","22:15"],
-       "size_jump_multiple":1.5,"size_jump_lookback":20,"size_jump_min_history":5,"payout_in_halves":true,"payout_second_half_trades":40},
-  "4":{"starting_balance":25000,"target_pct":0,"daily_loss_pct":2,"max_drawdown_pct":4,"drawdown_mode":"trailing_balance","risk_pct":0.25,
+       "size_jump_multiple":1.5,"size_jump_lookback":20,"size_jump_min_history":5},
+  "4":{"starting_balance":25000,"target_pct":0,"daily_loss_pct":4,"max_drawdown_pct":10,"drawdown_mode":"static","risk_pct":0.75,
        "performance_loss_pct":2,"performance_window":40,"min_counted_trades":0,"stage_score":null,"combined_score":null,"best_day_share":null}}}
 $json$::jsonb) on conflict (id) do nothing;
 
@@ -522,6 +522,8 @@ begin
  if new.rules_version='infinity_v3' then
    new.daily_loss_pct:=(new.infinity_rules_snapshot->>'daily_loss_pct')::numeric;new.max_drawdown_pct:=(new.infinity_rules_snapshot->>'max_drawdown_pct')::numeric;
    new.drawdown_mode:=new.infinity_rules_snapshot->>'drawdown_mode';
+   -- v3 Stage 1 needs no stop loss (stop_required false); every other stage keeps the requirement.
+   new.require_stop_loss:=coalesce((new.infinity_rules_snapshot->>'stop_required')::boolean,true);
    if tg_op='INSERT' and (new.infinity_rules_snapshot->>'starting_balance') is not null then
      new.starting_balance:=(new.infinity_rules_snapshot->>'starting_balance')::numeric;new.balance:=new.starting_balance;
      new.day_start_equity:=new.starting_balance;new.trailing_peak:=new.starting_balance;

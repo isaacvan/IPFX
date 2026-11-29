@@ -40,6 +40,7 @@ test('Stage 1 v3 (28 Nov 2026): $50,000, 8% target, 2.5% daily, 6% fixed drawdow
     assert.equal(a.drawdown_mode, 'static');
     assert.equal(a.infinity_rules_snapshot.stop_required, false);
     assert.equal(a.infinity_rules_snapshot.daily_profit_cap_pct, 2);
+    assert.equal(a.require_stop_loss, false, 'the order ticket and stop edits must not demand a stop on Stage 1');
     await db.query('update trading_accounts set balance=52000 where id=$1', [a.id]);
     assert.equal(Number((await db.query('select public.infinity_dd_floor(t) f from trading_accounts t where id=$1', [a.id])).rows[0].f), 47000, 'fixed: never trails');
   } finally { await db.close(); }
@@ -162,7 +163,7 @@ test('Stage 2/3 conduct checks: cool-down, daily pause, rollover window, news bl
     // rollover window (move the window onto the current time)
     await assert.rejects(check(s2.id, 'EURUSD', 'null', 'open', `a.infinity_rules_snapshot:=jsonb_set(a.infinity_rules_snapshot,'{rollover_blackout}',jsonb_build_array(to_char((clock_timestamp() at time zone 'UTC')-interval '1 minute','HH24:MI'),to_char((clock_timestamp() at time zone 'UTC')+interval '2 minutes','HH24:MI')));`), /ROLLOVER_WINDOW/);
     // news: high-impact USD event in 3 minutes blocks EURUSD opens and edits, not GER40
-    await db.exec("insert into macro_calendar_events values('t','1',clock_timestamp()+interval '3 minutes','USD',3,'Payrolls')");
+    await db.exec("insert into macro_calendar_events(provider,provider_event_id,event_at,currency,importance,event_name) values('t','1',clock_timestamp()+interval '3 minutes','USD',3,'Payrolls')");
     await assert.rejects(check(s2.id), /NEWS_BLACKOUT/);
     await assert.rejects(check(s2.id, 'EURUSD', 'null', 'edit'), /NEWS_BLACKOUT/);
     await check(s1.id); // Stage 1 allows news
@@ -210,4 +211,34 @@ test('engine-globals test helper matches the engine definitions', () => {
   const src = read('supabase/functions/trading-engine/index.ts');
   assert.match(src, /const v2Family = \(v\?: string \| null\) => v === "infinity_v2" \|\| v === "infinity_v3";/);
   assert.match(src, /const v2StopDeadline = \(a: any\): number \| null => a\?\.infinity_rules_snapshot\?\.stop_required === false \? null : Number\(a\?\.infinity_rules_snapshot\?\.stop_deadline_seconds\);/);
+});
+
+test('Stage 2 keeps the stop requirement; automatic Stage 4 is looser than Stage 3 (owner, 28 Nov 2026); payout unchanged', { skip }, async () => {
+  const { db } = await v2db();
+  try {
+    const r = (await db.query("select rules from infinity_rules_versions where id='infinity_v3'")).rows[0].rules;
+    const s3 = r.stages['3'], s4 = r.stages['4'];
+    assert.deepEqual([s4.starting_balance, s4.daily_loss_pct, s4.max_drawdown_pct, s4.drawdown_mode, s4.risk_pct], [25000, 4, 10, 'static', 0.75]);
+    assert.ok(s4.daily_loss_pct > s3.daily_loss_pct && s4.max_drawdown_pct > s3.max_drawdown_pct && s4.risk_pct > s3.risk_pct, 'more lenient than Stage 3');
+    assert.deepEqual([s4.performance_loss_pct, s4.performance_window], [2, 40]);
+    assert.equal(s3.payout_in_halves, undefined, 'payout works as today');
+    assert.equal(r.stages['2'].stop_required, undefined, 'Stage 2 needs stops');
+  } finally { await db.close(); }
+});
+
+test('news calendar from the hub: saved for the blackout, replaced within its span, refused without the hub secret', { skip }, async () => {
+  const { db } = await v2db();
+  try {
+    await db.exec(read('supabase/migrations/20261129100000_news_calendar_hub_feed.sql'));
+    // the test database's hub_check accepts anything; make it check a known secret like the live one does
+    await db.exec("create or replace function public.hub_check(p text) returns boolean language sql as $$ select p = 'good-secret' $$");
+    const secret = 'good-secret';
+    await assert.rejects(db.query('select public.news_hub_save($1,$2)', ['wrong-secret', JSON.stringify([])]), /not authorised/);
+    const t0 = Date.now() + 3600_000;
+    const ev = [{ at: t0, cur: 'USD', title: 'Non-Farm Payrolls' }, { at: t0 + 7200_000, cur: 'EUR', title: 'ECB rate' }];
+    assert.equal((await db.query('select public.news_hub_save($1,$2) n', [secret, JSON.stringify(ev)])).rows[0].n, 2);
+    assert.equal((await db.query('select public.news_hub_save($1,$2) n', [secret, JSON.stringify(ev.slice(0, 1).concat([{ at: t0 + 7200_000, cur: 'GBP', title: 'BoE' }]))])).rows[0].n, 2);
+    const rows = (await db.query("select currency from macro_calendar_events where provider='faireconomy' order by event_at,currency")).rows.map((x) => x.currency);
+    assert.deepEqual(rows, ['USD', 'GBP'], 'the moved EUR event is gone');
+  } finally { await db.close(); }
 });

@@ -31,7 +31,8 @@ export function blackout(events, currencies, atMs, windowS) {
 }
 
 export class News {
-  constructor({ path, log, fetchImpl = fetch }) { this.path = path; this.log = log; this.fetch = fetchImpl; this.events = []; this.fetchedAt = 0; this.error = null; }
+  // save (optional): stores the high-impact events in the database for the Infinity v3 news blackout (news_hub_save).
+  constructor({ path, log, fetchImpl = fetch, save = null }) { this.path = path; this.log = log; this.fetch = fetchImpl; this.save = save; this.events = []; this.fetchedAt = 0; this.error = null; this.saveError = null; }
   load() {
     try { const v = JSON.parse(readFileSync(this.path, 'utf8')); if (Array.isArray(v.events)) { this.events = v.events; this.fetchedAt = v.fetchedAt || 0; } } catch { /* first run */ }
     return this.events.length;
@@ -47,10 +48,11 @@ export class News {
         this.events = [...this.events.filter((e) => e.at >= cutoff && e.at < events[0].at), ...events];
         this.fetchedAt = Date.now(); this.error = null;
         try { mkdirSync(dirname(this.path), { recursive: true }); writeFileSync(this.path, JSON.stringify({ fetchedAt: this.fetchedAt, events: this.events })); } catch { /* disk is optional */ }
+        if (this.save) this.save(events).then(() => { this.saveError = null; }, (e) => { this.saveError = String(e.message || e).slice(0, 120); this.log?.('news save failed', this.saveError); });
       }
     } catch (e) { this.error = String(e.message || e).slice(0, 120); this.log?.('news refresh failed', this.error); }
   }
   start() { this.load(); this.refresh(); setInterval(() => this.refresh(), 30 * 60_000).unref(); }
   check(currencies, atMs, windowS) { return blackout(this.events, currencies, atMs, windowS); }
-  summary() { const now = Date.now(); return { events: this.events.length, next: this.events.find((e) => e.at > now) || null, fetchedAgoS: this.fetchedAt ? Math.round((now - this.fetchedAt) / 1000) : null, error: this.error }; }
+  summary() { const now = Date.now(); return { events: this.events.length, next: this.events.find((e) => e.at > now) || null, fetchedAgoS: this.fetchedAt ? Math.round((now - this.fetchedAt) / 1000) : null, error: this.error, saveError: this.saveError }; }
 }
