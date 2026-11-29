@@ -149,3 +149,18 @@ test('sizing: each copy risks a fixed dollar amount to the trader stop (or the t
   assert.equal(r.c.copyLots({ s: 'EURUSD', v: 0.02, p: 1.1, sl: 1.0999, sc: 100000 }), 3);       // 1-pip stop: capped at 3 lots
   assert.equal(r.c.copyLots({ s: 'EURUSD', v: 0.02, p: 1.1, sl: 1.05, sc: 100000 }), 0.02);      // 500-pip stop: $100 is 0.02 lots
 });
+
+test('news calendar: every successful download is also saved for the Infinity v3 blackout; a save failure is reported, not thrown', async () => {
+  const { News } = await import('../hub/news.mjs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const feed = [{ title: 'Non-Farm Payrolls', country: 'USD', date: '2026-12-04T13:30:00Z', impact: 'High' }, { title: 'Retail', country: 'EUR', date: '2026-12-04T10:00:00Z', impact: 'Low' }];
+  const saved = [];
+  const fetchImpl = async () => ({ ok: true, json: async () => feed });
+  const n = new News({ path: join(tmpdir(), 'ipfx-news-test-' + process.pid + '.json'), log: () => {}, fetchImpl, save: async (ev) => { saved.push(ev); } });
+  await n.refresh(); await new Promise((r) => setImmediate(r));
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0].map((e) => [e.cur, e.title]), [['USD', 'Non-Farm Payrolls']], 'only high impact is saved');
+  const bad = new News({ path: join(tmpdir(), 'ipfx-news-test-' + process.pid + '.json'), log: () => {}, fetchImpl, save: async () => { throw new Error('news_hub_save 401'); } });
+  await bad.refresh(); await new Promise((r) => setImmediate(r));
+  assert.match(bad.summary().saveError, /401/);
+  assert.equal(bad.summary().error, null, 'the copier blackout still works from memory');
+});
