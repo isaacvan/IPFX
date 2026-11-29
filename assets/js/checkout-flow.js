@@ -153,7 +153,7 @@
       risk_disclosure_accepted: $('riskConfirm').checked,
       screening_acknowledged: $('screeningConsent').checked,
       privacy_notice_version: '2026-10-09-1.3',
-      terms_version: '2026-10-31-2.3',
+      terms_version: '2026-12-01-2.4',
       held_earnings_acknowledged: challengeTypeForSku(sku) === 'infinity' ? $('heldEarningsConfirm').checked : null,
       newsletter: $('newsletter').checked,
     };

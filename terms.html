@@ -95,8 +95,8 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
     <div class="hero-meta">
       <span>IPFX Capital</span>
       <span>Governed by English Law</span>
-      <span>Last updated: 31 October 2026</span>
-      <span>Version 2.3</span>
+      <span>Last updated: 1 December 2026</span>
+      <span>Version 2.4</span>
     </div>
   </div>
 
@@ -230,7 +230,7 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
 
     <div class="highlight-box">
       <p><strong>By activating an Infinity Challenge account, the Participant confirms they have read, understood, and accepted every rule set out in clauses 4.6.0 through 4.6.6 in full.</strong></p>
-      <p><strong>Rules versions.</strong> Clauses 4.6.0 to 4.6.6 are the <strong>Infinity v1</strong> rules. They continue to govern every Infinity run started before 1 November 2026 00:00 UTC, including later stages of that run, until the run fails or is restarted. Every Infinity run started or restarted at or after that time, and every run a Participant chooses to switch, is governed by the <strong>Infinity v2</strong> rules in clause 4.6A. Each account records its rules version, which never changes except by the switch in clause 4.6A.1.</p>
+      <p><strong>Rules versions.</strong> Clauses 4.6.0 to 4.6.6 are the <strong>Infinity v1</strong> rules. They continue to govern every Infinity run started before 1 November 2026 00:00 UTC, including later stages of that run, until the run fails or is restarted. Every Infinity run started or restarted from that time until 30 November 2026 23:59 UTC, and every run a Participant chooses to switch, is governed by the <strong>Infinity v2</strong> rules in clause 4.6A. Every Infinity run started or restarted at or after 1 December 2026 00:00 UTC is governed by the <strong>Infinity v3</strong> rules in clause 4.6B. Each account records its rules version, which never changes except by the switch in clause 4.6A.1.</p>
     </div>
 
     <h3>4.6.0 Automatic Promotion and Key Definitions</h3>
@@ -312,16 +312,16 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
       <p><strong>Critical rule:</strong> For new Infinity payout requests, the Stage 2 share is displayed as held but cannot be withdrawn before full Stage 3 completion. The combined payable share must reach US$500 and is capped at US$700. A payout already validly requested under earlier terms is not erased by later trading and remains subject to identity, fraud, data-integrity and payout-method review.</p>
     </div>
 
-    <h3>4.6.6 Stop-loss warnings and failed-account lockout</h3><p>Keep a valid stop-loss on every Infinity position. If a position remains without one after 30 seconds, it is closed automatically. Positive profit from that trade is removed; losses remain. The trade is excluded from Challenge progress. Each distinct offending trade records one automatic strike. Three strikes in the same run end the run. Strikes reset on a new approved run, but the next-month lockout in clause 4.6.5 still applies. A separate team warning is a notice and does not create a second strike for the same event.</p><p>Touching or falling below either loss floor can fail the account on the first usable persisted equity observation. Equity includes unrealised positions using executable bid/ask prices. Intraday trailing drawdown follows the observed equity peak; daily calculations use UTC and the applicable account’s saved rule version. A price recovery does not undo a breach. Protective closes continue, and order attempts show the failure and next eligibility date. Technical failures, missing prices or execution delay do not guarantee an exact exit at a stop or loss floor.</p>
+    <h3>4.6.6 Automatic stop-loss and failed-account lockout</h3><p>Every Infinity position must have a stop-loss, except on an Infinity v3 Stage 1 account (clause 4.6B.4). You can set one when you open the position or within 30 seconds afterwards. If a position still has no stop-loss after 30 seconds, IPFX adds one automatically. It is placed at the furthest distance your maximum risk per trade allows, measured from the entry price, and at least the minimum stop distance from the current price. The automatic stop works like a stop you set yourself: you can move it, subject to these Terms, but you cannot remove it. If no valid stop fits, the position is closed automatically. This happens, for example, when the position size is too large for any stop within your risk limit, or when the position has already lost more than that limit. For a position closed this way, any positive profit is removed, losses remain, and the trade is excluded from Challenge progress. There are no stop-loss strikes. A missing stop-loss alone does not end a run. Stop-loss strikes recorded before 13 November 2026 are no longer counted.</p><p>Touching or falling below either loss floor can fail the account on the first usable persisted equity observation. Equity includes unrealised positions using executable bid/ask prices. Intraday trailing drawdown follows the observed equity peak; daily calculations use UTC and the applicable account’s saved rule version. A price recovery does not undo a breach. Protective closes continue, and order attempts show the failure and next eligibility date. Technical failures, missing prices or execution delay do not guarantee an exact exit at a stop or loss floor.</p>
 
-    <h3>4.6A Infinity v2 — Detailed Programme Rules (runs started or restarted from 1 November 2026)</h3>
-    <p>Clause 4.6A applies to Infinity v2 accounts. Where it does not say otherwise, the other clauses of these Terms, including the stop-loss strikes in clause 4.6.6, payouts, identity checks and prohibited practices, apply unchanged.</p>
+    <h3>4.6A Infinity v2 — Detailed Programme Rules (runs started or restarted from 1 to 30 November 2026)</h3>
+    <p>Clause 4.6A applies to Infinity v2 accounts. Where it does not say otherwise, the other clauses of these Terms, including the automatic stop-loss in clause 4.6.6, payouts, identity checks and prohibited practices, apply unchanged.</p>
 
     <h3>4.6A.1 Which rules apply, and switching</h3>
     <ul>
-      <li><strong>New runs and restarts:</strong> every Infinity run started, restarted (monthly restart, free restart or the Restart button) or approved at or after 1 November 2026 00:00 UTC is an Infinity v2 run. Before restarting, you must accept these rules.</li>
+      <li><strong>New runs and restarts:</strong> every Infinity run started, restarted (monthly restart, free restart or the Restart button) or approved from 1 November 2026 00:00 UTC until 30 November 2026 23:59 UTC is an Infinity v2 run. Runs started or restarted from 1 December 2026 00:00 UTC are Infinity v3 runs under clause 4.6B. An Infinity v2 run keeps these rules, including in its later stages, until it fails or is restarted. Before restarting, you must accept these rules.</li>
       <li><strong>Existing runs:</strong> a run started earlier stays on Infinity v1 until it fails or is restarted.</li>
-      <li><strong>Optional switch:</strong> a Participant with an Infinity v1 account may switch it to Infinity v2 when it has no open positions or pending orders. Switching is one-way and is recorded with your acceptance. Balance, loss floors, strikes and any held Stage 2 profit carry over. From the switch, the v2 counted trades, consistency score and best-day share count only trades opened after the switch, and the profit target is measured from the higher of the stage starting balance and the closed balance at the moment of switching.</li>
+      <li><strong>Optional switch:</strong> a Participant with an Infinity v1 account may switch it to Infinity v2 when it has no open positions or pending orders. Switching is one-way and is recorded with your acceptance. Balance, loss floors and any held Stage 2 profit carry over. From the switch, the v2 counted trades, consistency score and best-day share count only trades opened after the switch, and the profit target is measured from the higher of the stage starting balance and the closed balance at the moment of switching.</li>
     </ul>
 
     <h3>4.6A.2 Key definitions</h3>
@@ -356,8 +356,8 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
 
     <h3>4.6A.4 Trading rules</h3>
     <ol>
-      <li><strong>Stop-loss on every trade</strong>, set when the trade opens or within 30 seconds, at least <strong>8 times the instrument&rsquo;s current spread</strong> from the entry price. The order ticket shows the minimum and refuses a closer stop.</li>
-      <li><strong>Stops may only be tightened</strong>, moved to break-even or moved into profit. They cannot be widened or removed.</li>
+      <li><strong>Stop-loss on every trade.</strong> Set it when the trade opens or within 30 seconds, at least <strong>8 times the instrument&rsquo;s current spread</strong> from the price. The order ticket shows the minimum and refuses a closer stop. A trade still without a stop after 30 seconds gets an automatic stop under clause 4.6.6. That stop is placed at the maximum risk per counted trade, or at the counted trade&rsquo;s remaining share of that risk.</li>
+      <li><strong>Stops can be moved in either direction but never removed.</strong> A stop moved further away is re-checked against the per-trade and total open-risk limits. The trade&rsquo;s recorded opening risk rises to match and never falls.</li>
       <li><strong>Pause after a stop-out:</strong> when a stop-loss is hit, new orders on that instrument are paused on that account for 10 minutes.</li>
       <li><strong>Daily loss</strong> is measured from the closed balance at 00:00 UTC. Open profit carried overnight does not raise that level.</li>
       <li><strong>No daily profit cap:</strong> positions are never closed, and accounts are never paused, for making money.</li>
@@ -372,6 +372,86 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
     <ul>
       <li><strong>Payouts</strong> are as set out in clause 4.6, except that profit from trades closed in under 5 minutes is excluded from counted profit.</li>
       <li><strong>Restarts:</strong> one Stage 1 attempt each calendar month, as set out in clause 4.6.5. A restart starts a new Infinity v2 Stage 1 from zero and ends the current run. Records, payouts already due and history are kept.</li>
+    </ul>
+
+    <h3>4.6B Infinity v3 — Detailed Programme Rules (runs started or restarted from 1 December 2026)</h3>
+    <p>Clause 4.6B applies to Infinity v3 accounts. Where it does not say otherwise, the definitions in clause 4.6A.2, clause 4.6.4 (Stage 4), clause 4.6.5 (failure and restarts), the automatic stop-loss in clause 4.6.6 (not on Stage 1), payouts, identity checks and prohibited practices apply.</p>
+
+    <h3>4.6B.1 Which rules apply</h3>
+    <ul>
+      <li><strong>New runs and restarts:</strong> every Infinity run started, restarted (monthly restart, free restart or the Restart button) or approved at or after 1 December 2026 00:00 UTC is an Infinity v3 run, and so is every later stage of that run. Before starting or restarting, you must accept these rules.</li>
+      <li><strong>Existing runs:</strong> Infinity v1 and v2 runs keep their own rules until they fail or are restarted. A run cannot be switched to Infinity v3; to trade under these rules, start a new run with your monthly Stage 1 attempt.</li>
+    </ul>
+
+    <h3>4.6B.2 Key definitions</h3>
+    <p>Counted trade, opening risk and R have the meanings in clause 4.6A.2. In addition:</p>
+    <ul>
+      <li><strong>Uncounted instruments:</strong> BTCUSD, ETHUSD, LTCUSD, SOLUSD, ADAUSD, XRPUSD and JPN225. Their profit never counts toward a target or score on Stages 2 and 3; their losses always count.</li>
+      <li><strong>Stage 1 counted profit:</strong> closed profit grouped by the UTC calendar day on which each trade closed, where a day&rsquo;s profit counts only up to 2% of the Stage 1 starting capital (US$1,000). A losing day counts in full.</li>
+      <li><strong>Counted profit (Stages 2 and 3):</strong> closed profit, excluding profit from any trade closed less than 5 minutes after it opened and profit on uncounted instruments. Losses always count.</li>
+      <li><strong>Trading day:</strong> a UTC calendar day on which at least one valid counted trade, not on an uncounted instrument, was first opened in the stage.</li>
+      <li><strong>Day result:</strong> the sum of the R of the counted trades first opened on that trading day, where each counted trade&rsquo;s R counts up to a maximum of +5.</li>
+      <li><strong>Consistency score:</strong> the average day result multiplied by the square root of the number of trading days, divided by the sample standard deviation of the day results (treated as at least 0.5). At least two trading days are needed. The <strong>stage score</strong> uses the trading days of the current stage. The <strong>lifetime score</strong> uses every trading day of every Infinity v3 Stage 2 and Stage 3 account you have held, including failed and restarted runs. Both are shown on your dashboard.</li>
+      <li><strong>Best day:</strong> the largest counted profit attributed to one UTC calendar day, where each counted trade&rsquo;s profit belongs to the day that counted trade was first opened.</li>
+      <li><strong>Top 3 wins:</strong> the counted profit of your three most profitable counted trades in the stage, added together.</li>
+      <li><strong>Fixed drawdown:</strong> the loss floor is the stage starting capital minus the maximum drawdown percentage. It does not rise with profit; it is lowered by the amount of any payout made from the account.</li>
+    </ul>
+
+    <h3>4.6B.3 Stages</h3>
+    <table class="def-table">
+      <tr><th></th><th>Stage 1</th><th>Stage 2</th><th>Stage 3</th><th>Stage 4 (default)</th></tr>
+      <tr><td>Simulated capital</td><td>US$50,000</td><td>US$5,000</td><td>US$10,000</td><td>US$25,000</td></tr>
+      <tr><td>Profit target</td><td>8% (US$4,000) of Stage 1 counted profit</td><td>6% (US$300) of counted profit</td><td>6% (US$600) of counted profit</td><td>none</td></tr>
+      <tr><td>Minimum counted trades in the stage</td><td>none</td><td>40</td><td>60</td><td>none</td></tr>
+      <tr><td>Minimum trading days in the stage</td><td>none</td><td>10</td><td>15</td><td>none</td></tr>
+      <tr><td>Consistency score</td><td>none</td><td>stage &ge; 1.5 and lifetime &ge; 1.5</td><td>stage &ge; 1.5 and lifetime &ge; 3.0</td><td>none</td></tr>
+      <tr><td>Best day</td><td>none</td><td>&le; 40% of counted profit</td><td>&le; 35%</td><td>none</td></tr>
+      <tr><td>Top 3 wins</td><td>none</td><td>&le; 50% of counted profit</td><td>&le; 40%</td><td>none</td></tr>
+      <tr><td>Stop-loss</td><td>not required</td><td>required</td><td>required</td><td>required</td></tr>
+      <tr><td>Maximum risk per counted trade</td><td>no limit</td><td>0.5%</td><td>0.5%</td><td>0.75%</td></tr>
+      <tr><td>Daily loss limit</td><td>2.5% (US$1,250)</td><td>3%</td><td>3%</td><td>4%</td></tr>
+      <tr><td>Maximum drawdown (fixed)</td><td>6% (floor US$47,000)</td><td>8%</td><td>8%</td><td>10%</td></tr>
+    </table>
+    <ul>
+      <li><strong>Passing a stage:</strong> all requirements must be met at the same time with no open positions or pending orders. On Stage 1 the closed balance must also be at least the starting capital plus the target. The next stage opens automatically.</li>
+      <li><strong>Identity before Stage 3:</strong> moving from Stage 2 to Stage 3 requires completed identity verification. Until it is complete the pass is held; the account keeps trading normally.</li>
+      <li><strong>Review holds:</strong> as in clause 4.6A.3, linked or shared identities, coordinated or opposite-side trading between accounts and repeated identical trades between different people hold a stage pass or payout for review. Trading continues during a review.</li>
+      <li><strong>Daily loss</strong> is measured from the closed balance at 00:00 UTC, with open positions valued at executable prices. Open profit carried overnight does not raise that level.</li>
+      <li><strong>Stage 4:</strong> clause 4.6.4 applies. For Infinity v3 runs, the default Stage 4 limits are those in the table above: a daily loss allowance of 4% (US$1,000 on a US$25,000 allocation), a fixed drawdown allowance of 10% (US$2,500) and a maximum risk per counted trade of 0.75% (US$187.50) with a mandatory stop-loss. These replace the default limits stated in clause 4.6.4 for Infinity v3 runs. A written agreement replaces these defaults. The Stage 4 performance rule in clause 4.6A.3 applies: a Stage 4 account ends if its net result over any 40 consecutive counted trades is a loss of 2% of the Stage 4 capital (US$500) or more.</li>
+    </ul>
+
+    <h3>4.6B.4 Stage 1 trading rules</h3>
+    <ol>
+      <li><strong>No stop-loss is required</strong> and there is <strong>no per-trade or total open-risk limit</strong>. The automatic stop-loss in clause 4.6.6 does not apply. A stop you choose to set must be at least one current spread from the price.</li>
+      <li><strong>Size limits:</strong> at most 50 lots per order (20 lots on XAUUSD); at most 100 open positions and pending orders together; at most 2,000 new positions and 2,000 order requests per UTC day; at most 20 new orders per 10 seconds.</li>
+      <li><strong>Leverage:</strong> margin is calculated at 1:30 on forex, 1:15 on metals, indices, energies and futures, and 1:1 on crypto. An order needing more margin than your equity is refused.</li>
+      <li>There is no minimum holding time and no pause after a stop-out. The prohibited practices in Section 8 still apply.</li>
+    </ol>
+
+    <h3>4.6B.5 Stages 2, 3 and 4 trading rules</h3>
+    <ol>
+      <li><strong>Stop-loss on every trade</strong>, set when the trade opens or within 30 seconds, at least 8 times the instrument&rsquo;s current spread from the price, with the automatic stop-loss in clause 4.6.6. Stops can be moved in either direction but never removed; a stop moved further away is re-checked against the risk limits.</li>
+      <li><strong>Risk:</strong> the maximum risk per counted trade in the table above, and at most 3 times that across all open trades.</li>
+      <li><strong>Holding time:</strong> profit from a trade closed less than 5 minutes after it opened does not count. Losses always count.</li>
+      <li><strong>Pause after a stop-out:</strong> new orders on that instrument are paused on that account for 10 minutes.</li>
+      <li><strong>Limits:</strong> at most 20 open positions and 20 pending orders, and 5 new orders per 10 seconds.</li>
+      <li><strong>Overnight and weekend holding</strong> is allowed. Prices can gap, and a gap can fill beyond a stop.</li>
+    </ol>
+    <p>On Stages 2 and 3 only:</p>
+    <ol>
+      <li><strong>Cool-down:</strong> after a losing trade closes, no new orders for 15 minutes.</li>
+      <li><strong>Daily pause:</strong> after 3 losing counted trades closed in one UTC day, or a fall in equity of 2% of the starting capital below that day&rsquo;s 00:00 UTC closed balance, no new orders until 00:00 UTC. A daily pause is not a breach.</li>
+      <li><strong>News:</strong> from 5 minutes before to 5 minutes after a high-impact economic release in our economic calendar for a currency of the instrument, no new orders and no stop-loss or take-profit changes on that instrument. For this rule the currencies of a currency pair are both its currencies; GER40 and FRA40 use EUR; UK100 uses GBP; JPN225 uses JPY and USD; other instruments use USD. Closing a position is always allowed.</li>
+      <li><strong>Rollover:</strong> no new orders from 21:55 to 22:15 UTC.</li>
+      <li><strong>Size consistency:</strong> once 5 trades have been opened in the stage, a new trade&rsquo;s opening risk may not exceed 1.5 times the median opening risk of your last 20 trades.</li>
+    </ol>
+    <p>An order refused under this clause is not a breach. The order ticket shows the reason and, where relevant, when trading resumes.</p>
+
+    <h3>4.6B.6 Pricing, payouts and restarts</h3>
+    <ul>
+      <li><strong>Pricing and execution</strong> are as in clause 4.6A.5.</li>
+      <li><strong>Payouts</strong> are as set out in clause 4.6 (the combined Stage 2 and Stage 3 payout request after full Stage 3 completion, 85% of eligible profit, a US$500 minimum and a US$700 maximum) and Section 10, using counted profit as defined in clause 4.6B.2. Stage 4 payouts follow clause 4.6.4.</li>
+      <li><strong>Restarts:</strong> one Stage 1 attempt each calendar month, as set out in clause 4.6.5. A restart starts a new Infinity v3 Stage 1 from zero and ends the current run. Records, payouts already due and history are kept.</li>
     </ul>
 
 <h3>4.7 Traditional Challenge — Detailed Programme Rules</h3>
@@ -715,7 +795,7 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
 
   <!-- ─────────────────── SECTION 12 ─────────────────── -->
   <section id="s12"><h2>12. Account restrictions, failure and review</h2>
-<h3>12.1 Risk failures</h3><p>Published numerical risk limits and the Infinity stop-loss strike rule can be enforced automatically. A failed run stops new entries and follows its published restart restrictions. These safeguards are distinct from a finding of fraud or copying.</p><h3>12.2 Review of suspected misconduct</h3><p>We may pause new entries and cancel resting orders where there is a specific, reasonable security, identity or rule concern. We record the reason and notify you in the Platform where lawful. Existing positions remain subject to normal protective closing. Repeated matching trades are review evidence, not an automatic cheating verdict. A team member must consider the relevant evidence and your explanation before imposing a final misconduct sanction. Removing a review pause does not revive a failed Challenge or override other lawful restrictions.</p><h3>12.3 Outcomes and accrued rights</h3><p>Any restriction or sanction must relate to the established breach and its effect. A valid previously requested payout is not forfeited solely because later trading failed, you requested cancellation, or you made a complaint or legitimate payment dispute. We may hold a disputed amount while investigating and explain the basis where lawful. We do not confiscate unrelated earned rights or impose an arbitrary investigation charge. Programme closure for business reasons must respect existing contractual and statutory rights.</p><h3>12.4 Complaints and human reconsideration</h3><p>Contact enquiries@ipfxcapital.com with the account, issue and supporting evidence. We aim to acknowledge within five Business Days and provide a reasoned response within 20 Business Days; if more time is needed, we explain why and provide an update. You can request human reconsideration of a significant automated decision, correct inaccurate inputs and present your view. Making a complaint does not waive court, statutory or data-protection rights. We may withhold details only where law or another person’s privacy requires it.</p><h3>12.5 Closing your account</h3><p>You may request closure at any time. Applicable refund, earned-payment, record-retention and complaint rights survive closure. Identity information is retained only under the purposes and review schedule in the Privacy Policy.</p>
+<h3>12.1 Risk failures</h3><p>Published numerical risk limits and the Infinity automatic stop-loss can be applied automatically. A failed run stops new entries and follows its published restart restrictions. These safeguards are distinct from a finding of fraud or copying.</p><h3>12.2 Review of suspected misconduct</h3><p>We may pause new entries and cancel resting orders where there is a specific, reasonable security, identity or rule concern. We record the reason and notify you in the Platform where lawful. Existing positions remain subject to normal protective closing. Repeated matching trades are review evidence, not an automatic cheating verdict. A team member must consider the relevant evidence and your explanation before imposing a final misconduct sanction. Removing a review pause does not revive a failed Challenge or override other lawful restrictions.</p><h3>12.3 Outcomes and accrued rights</h3><p>Any restriction or sanction must relate to the established breach and its effect. A valid previously requested payout is not forfeited solely because later trading failed, you requested cancellation, or you made a complaint or legitimate payment dispute. We may hold a disputed amount while investigating and explain the basis where lawful. We do not confiscate unrelated earned rights or impose an arbitrary investigation charge. Programme closure for business reasons must respect existing contractual and statutory rights.</p><h3>12.4 Complaints and human reconsideration</h3><p>Contact enquiries@ipfxcapital.com with the account, issue and supporting evidence. We aim to acknowledge within five Business Days and provide a reasoned response within 20 Business Days; if more time is needed, we explain why and provide an update. You can request human reconsideration of a significant automated decision, correct inaccurate inputs and present your view. Making a complaint does not waive court, statutory or data-protection rights. We may withhold details only where law or another person’s privacy requires it.</p><h3>12.5 Closing your account</h3><p>You may request closure at any time. Applicable refund, earned-payment, record-retention and complaint rights survive closure. Identity information is retained only under the purposes and review schedule in the Privacy Policy.</p>
 </section>
 
   <!-- ─────────────────── SECTION 13 ─────────────────── -->
@@ -763,7 +843,7 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
     <p>The Company retains personal data only for as long as necessary for the purpose for which it was collected, applicable legal obligations, security, fraud prevention and disputes. Identity documents for an unsuccessful or abandoned application are scheduled for review after 12 months. Records connected with an approved Challenge are scheduled for review after five years, subject to any later end of the relationship, legal hold, active investigation or applicable statutory requirement. The current retention details are set out in the Privacy Policy.</p>
 
     <h3>14.6 Profiling, Explanation and Human Review</h3>
-    <p>We use profiling to support performance, fraud and rule reviews. Numerical loss-limit failures, stop-loss strikes, entry restrictions and internal routing selections can be automatic. Correlation and strategy hypotheses are estimates; they do not by themselves prove misconduct. You can request information about a significant decision, give your view, correct inaccurate data and obtain meaningful human reconsideration. These safeguards do not suspend protective risk limits while a review is pending.</p>
+    <p>We use profiling to support performance, fraud and rule reviews. Numerical loss-limit failures, automatic stop-losses, entry restrictions and internal routing selections can be automatic. Correlation and strategy hypotheses are estimates; they do not by themselves prove misconduct. You can request information about a significant decision, give your view, correct inaccurate data and obtain meaningful human reconsideration. These safeguards do not suspend protective risk limits while a review is pending.</p>
   
     <h3>14.7 Identity documents</h3>
     <p>Identity documents are stored privately. You can upload them but cannot download them again. Only the Company owner can open them, only for verification, payout or fraud checks, using a link that expires after 60 seconds, and each opening is recorded. Personal details such as date of birth, phone number and street address are hidden in review queues until the owner asks to see them for one person at a time, and each such request is also recorded. Identity documents are not shared with brokers or liquidity providers.</p>

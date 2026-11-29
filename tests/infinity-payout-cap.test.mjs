@@ -38,18 +38,19 @@ test('chatbot answers state 8% via the preset placeholder and the $700 cap', () 
   assert.doesNotMatch(read('supabase/seed/support_kb.json'), /reaching \*\*5% closed profit\*\*/);
 });
 
-test('public pages show Stage 2 = 7%, Stage 3 = 8% and the $700 maximum, with no stale Infinity numbers', () => {
+// Infinity v3 (runs from 1 December 2026): Stage 2 and Stage 3 targets are both 6%; the $700 maximum is unchanged.
+// The Terms keep the v1 clauses (7% / 8%) for runs started before 1 November 2026.
+test('public pages show the Infinity v3 targets (Stage 2 and 3 at 6%) and the $700 maximum; the Terms keep the v1 clauses', () => {
   const inf = read('infinity.html'), idx = read('index.html'), terms = read('terms.html'), dash = read('dashboard.html');
-  assert.match(inf, /<p>7% target with 40 counted trades, a stage score of 1\.65 and an overall score of 2\.0\./);
-  assert.match(inf, /<p>8% target with 50 counted trades and an overall score of 2\.0\. Stage 2 earnings remain visible but held\./);
-  assert.match(inf, /Reach 7% with at least <strong>40 new counted trades<\/strong>/);
-  assert.match(inf, /data-field="target">\$350 \(7%\)<\/span>/);
-  assert.match(inf, /Complete the <strong>8% \(\$800\) target<\/strong>/);
-  assert.match(inf, /data-field="target_rev">8% \(\$800\)<\/span>/);
+  assert.match(inf, /<p>6% target with 40 counted trades over at least 10 trading days and a consistency score of 1\.5\./);
+  assert.match(inf, /<p>6% target with 60 counted trades over at least 15 trading days, a stage score of 1\.5 and a lifetime score of 3\.0\.[^<]*\$700 maximum/);
+  assert.match(inf, /Reach 6% with at least <strong>40 counted trades<\/strong>/);
+  assert.match(inf, /<span>\$300 \(6%\)<\/span>/);
+  assert.match(inf, /Complete the <strong>6% \(\$600\) target<\/strong>/);
   assert.match(inf, /maximum of <strong>\$700<\/strong>/);
-  assert.match(inf, /full 8% Stage 3 target[^<]*up to a maximum of \$700/);
-  assert.match(idx, /stage-subtitle">7% target\. At least 40 counted trades/);
-  assert.match(idx, /stage-subtitle">8% target with 50 counted trades and an overall score of 2\.0\. Stage 2 earnings stay visible but held\.[^<]*maximum of \$700/);
+  assert.doesNotMatch(inf, /data-preset="infinity_s/, 'the v1 presets must never overwrite the v3 numbers on the page');
+  assert.match(idx, /stage-subtitle">6% target\. At least 40 counted trades over 10 trading days/);
+  assert.match(idx, /stage-subtitle">6% target with 60 counted trades over 15 trading days[^<]*maximum of \$700/);
   assert.match(terms, /Profit Target:<\/strong> 7% net profit \(\$350\) on closed trades for Infinity runs whose Stage 1 account was opened on or after 11 October 2026[^<]*keep the 6% \(\$300\) target/);
   assert.match(terms, /Full Profit Target:<\/strong> 8% net profit \(\$800\)/);
   assert.match(terms, /up to a maximum of US\$700/);
@@ -57,8 +58,9 @@ test('public pages show Stage 2 = 7%, Stage 3 = 8% and the $700 maximum, with no
   assert.match(dash, /Complete the full 8% target and published rules/);
   const infinityTerms = terms.slice(terms.indexOf('4.6.2'), terms.indexOf('4.7 Traditional Challenge'));
   assert.ok(infinityTerms.length > 1000, 'found the Infinity section of the Terms (the Traditional table legitimately has 6% ($600) as its max loss)');
+  // 6% ($600) is the v3 Stage 3 target, so only the retired v1 figures are stale now.
   for (const [name, html] of [['infinity.html', inf], ['index.html', idx], ['terms.html (Infinity section)', infinityTerms], ['dashboard.html', dash]]) {
-    assert.doesNotMatch(html, /\$250 \(5%\)|6% \(\$600\)|6% net profit \(\$600\)|5% net profit \(\$250\)|full 6% Stage 3 target|full 6% target/, name + ' still shows the old Infinity numbers');
+    assert.doesNotMatch(html, /\$250 \(5%\)|6% net profit \(\$600\)|5% net profit \(\$250\)|full 6% Stage 3 target/, name + ' still shows the old Infinity numbers');
   }
 });
 
@@ -98,9 +100,8 @@ test('the full 8% target unlocks the payout request: no page, Term or chatbot an
   assert.match(unlock, /Reaching the full target unlocks a payout request once the published checks pass/);
   assert.match(unlock, /It cannot be withdrawn before you complete the full Stage 3 target\./);
   const inf = read('infinity.html'), idx = read('index.html'), terms = read('terms.html');
-  assert.match(inf, /Reaching the full 8% target and passing every published check unlocks your payout request\./);
-  assert.match(inf, /You cannot withdraw it until you complete the full 8% Stage 3 target\./);
-  assert.match(idx, /Reaching the full 8% target and passing the published rules unlocks your payout request/);
+  assert.match(inf, /You cannot withdraw it until you complete Stage 3\. Once you complete the full Stage 3 target and every published rule/);
+  assert.match(idx, /Reaching the full 6% target and passing the published rules unlocks your payout request/);
   assert.match(terms, /Payout Unlock [^<]*8% \(\$800\):<\/strong> Reaching the full 8% target and completing all published requirements unlocks a payout request\./);
   for (const [n, h] of [['infinity.html', inf], ['index.html', idx], ['terms.html', terms]]) {
     assert.doesNotMatch(h, /Reaching 4% does not unlock|withdraw it at the 4%|At 4% closed profit, progress is visible but no withdrawal|Progress Milestone/, n + ' still treats 4% as the withdrawal point');
@@ -108,7 +109,7 @@ test('the full 8% target unlocks the payout request: no page, Term or chatbot an
 });
 
 // Stage 2 rule set B (2026-10-10): $2.50 profitable-day bar, 35% best day, 7% target for runs from 11 October.
-test('Stage 2 rule set B is the same in the migration, Terms, pages and chatbot', () => {
+test('Stage 2 rule set B stays in the migration and Terms for v1 runs; pages and chatbot state Infinity v3 Stage 2', () => {
   const m = read('supabase/migrations/20261010150000_infinity_stage2_rule_b.sql');
   assert.match(m, /set profit_target_pct = 7 where id = 'infinity_s2' and profit_target_pct = 6/);
   assert.match(m, /'infinity-v5-s2', challenge_type, stage, 'published', min_elapsed_days, min_trading_days, min_sessions, 0\.35/);
@@ -117,9 +118,10 @@ test('Stage 2 rule set B is the same in the migration, Terms, pages and chatbot'
   const terms = read('terms.html');
   assert.match(terms, /must exceed 0\.05% of the starting balance \(\$2\.50 in Stage 2\)/);
   assert.match(terms, /best trading day may not exceed 35% of total positive daily profit\.<\/li>\n\s*<li><strong>Maximum Risk per Trade:<\/strong> 0\.35% of starting balance \(\$17\.50\)/);
-  assert.match(read('infinity.html'), /Reach 7% with at least <strong>40 new counted trades<\/strong>[\s\S]{0,220}with no single day over 35% of your profit/);
-  assert.match(read('start-challenge.html'), /<td>Best-day share of positive profit \(max\)<\/td><td>35%<\/td><td>35%<\/td>/);
-  assert.match(read('start-challenge.html'), /<td>Consistency score<\/td><td>1\.0<\/td><td>1\.65 this stage and 2\.0 overall<\/td><td>2\.0 overall<\/td>/);
-  assert.match(read('supabase/seed/support_kb.json'), /Best day no more than 35% of positive profit/);
+  // Pages and chatbot now state Infinity v3 Stage 2 (runs from 1 December 2026); the Terms above keep rule set B for v1 runs.
+  assert.match(read('infinity.html'), /Reach 6% with at least <strong>40 counted trades<\/strong>[\s\S]{0,260}no single day over 40% of your profit/);
+  assert.match(read('start-challenge.html'), /<td>Best day \/ top 3 wins \(max share of profit\)<\/td><td>None<\/td><td>40% \/ 50%<\/td><td>35% \/ 40%<\/td>/);
+  assert.match(read('start-challenge.html'), /<td>Consistency score \(per trading day\)<\/td><td>None<\/td><td>1\.5 this stage and 1\.5 lifetime<\/td><td>1\.5 this stage and 3\.0 lifetime<\/td>/);
+  assert.match(read('supabase/seed/support_kb.json'), /No single day over \*\*40%\*\* of your counted profit/);
   for (const f of ['infinity.html', 'index.html', 'start-challenge.html']) assert.doesNotMatch(read(f), /\$12\.50 net closed profit|above 25% of total profit|25% of positive profit/, f);
 });

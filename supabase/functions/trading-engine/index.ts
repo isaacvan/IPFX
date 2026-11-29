@@ -2983,7 +2983,11 @@ function cleanV2Error(message: string): string {
     LOSS_COOLDOWN: "After a losing trade, new orders unlock after 15 minutes.", DAILY_PAUSE: "Trading is paused until tomorrow (UTC): three losing trades or a 2% loss today.",
     NEWS_BLACKOUT: "No new orders or stop changes from 5 minutes before to 5 minutes after high-impact news for this market.",
     ROLLOVER_WINDOW: "No new orders between 21:55 and 22:15 UTC while spreads widen at the daily rollover.",
-    SIZE_JUMP_LIMIT: "This trade risks more than 1.5 times your usual size. Reduce the size.", INSUFFICIENT_MARGIN: "Not enough margin for this size at this market's leverage." };
+    SIZE_JUMP_LIMIT: "This trade risks more than 1.5 times your usual size. Reduce the size.", INSUFFICIENT_MARGIN: "Not enough margin for this size at this market's leverage.",
+    // Infinity v3 Stage 1 size limits (28 Nov 2026)
+    MAX_LOTS_PER_ORDER: "That order is above the size limit: 50 lots per order (20 on gold). Split it or reduce the size.",
+    DAILY_POSITION_LIMIT: "You have opened the most positions allowed today (2,000). New positions unlock at 00:00 UTC.",
+    DAILY_REQUEST_LIMIT: "You have placed the most orders allowed today (2,000). New orders unlock at 00:00 UTC." };
   return labels[message.split(":")[0]] ?? message;
 }
 const v2FallbackLogged = new Map<string, number>();
@@ -4118,6 +4122,11 @@ if (body.action === "sweep") {
         order_type: orderType, volume, trigger_price: trigger, sl, tp,
         expires_at: expiresAt, oco_group: ocoGroup,
       }).select("*").single();
+      // A rule refusal from the database (v2/v3 guards) is shown in plain words; anything else stays generic.
+      if (pErr && /^[A-Z][A-Z0-9_]+$/.test(String(pErr.message ?? "").split(":")[0].trim())) {
+        const why = cleanV2Error(String(pErr.message));
+        if (why !== pErr.message) return err(why, 409);
+      }
       if (pErr || !created) return err("Could not place the order", 500);
       copyEmit(acct as Acct, { k: "pending", id: created.id, s: symbol, sd: side, v: volume, p: trigger, ot: orderType, sl, tp, ex: expiresAt ?? null, tr: reqAt, tc: clientTs(body) });
       if (ocoGroup) {

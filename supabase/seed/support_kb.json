@@ -574,10 +574,6 @@
     "stages",
     "free account",
     "start free",
-    "1000 account",
-    "$1000",
-    "$1k",
-    "infinity rules",
     "how does the infinity challenge work",
     "how does infinity work",
     "infinity explained",
@@ -585,11 +581,10 @@
     "how many stages are there",
     "number of stages"
    ],
-   "answer": "The **[Infinity Challenge](/infinity.html)** is our free four-stage pathway. You start with a $1,000 simulated account and progress if you meet the rules at each stage:\n\n{{rules:infinity}}\n\nStage 1 is free with up to 3 attempts per calendar month. Stages 2 and 3 are simulated funded accounts with an {{p:infinity_s2.split_pct}} profit split, and Stage 4 is a professional account on real markets. Like every challenge it needs an approved application.",
+   "answer": "The **[Infinity Challenge](/infinity.html)** is our free four-stage pathway. From 1 December 2026 (Infinity v3):\n\n1. **Stage 1 — $50,000 evaluation, free:** reach 8% inside the loss limits, counting up to 2% profit a day. No stop loss or per-trade risk limit needed.\n2. **Stage 2 — $5,000:** 6% target with 40 counted trades over 10 trading days and a consistency score of 1.5. 85% provisional profit share, held.\n3. **Stage 3 — $10,000:** 6% target with 60 counted trades over 15 trading days and a lifetime score of 3.0. Then one combined payout request: 85%, $500 minimum, $700 maximum.\n4. **Stage 4 — $25K default, up to $300K+:** agreed with you, with rules more lenient than Stage 3.\n\nOne free Stage 1 attempt per calendar month. Like every challenge it needs an approved application.",
    "follow_ups": [
-    "Is Infinity really free?",
-    "What happens if I fail a stage?",
-    "How do Infinity payouts work?"
+    "What are the Infinity v3 rules?",
+    "Is the Infinity Challenge really free?"
    ]
   },
   {
@@ -623,14 +618,17 @@
     "infinity stage 1",
     "first stage",
     "prove it",
-    "$1000 stage",
     "stage 1 rules",
-    "evaluation stage"
+    "evaluation stage",
+    "no stop loss",
+    "lot size",
+    "max lots",
+    "leverage"
    ],
-   "answer": "**Stage 1 — {{p:infinity_s1.balance}} account (free):**\n- Profit target {{p:infinity_s1.target_pct}} ({{p:infinity_s1.target_amt}})\n- Max daily loss {{p:infinity_s1.daily_pct}} ({{p:infinity_s1.daily_amt}}); max drawdown {{p:infinity_s1.dd_pct}} ({{p:infinity_s1.dd_amt}}), {{p:infinity_s1.dd_mode}}\n- Minimum {{p:infinity_s1.min_days}} trading days and {{p:infinity_s1.min_trades}} trades\n- Max risk per trade {{p:infinity_s1.risk_pct}} ({{p:infinity_s1.risk_amt}}), stop-loss required\n- Daily profit cap {{p:infinity_s1.cap_pct}} — profit above the cap on one day doesn't count\n- Up to {{p:infinity_s1.attempts}} attempts per calendar month\n\n**Infinity v2 (from 1 November 2026):** new and restarted runs have no minimum days or sessions and no daily profit cap. You pass on counted trades and a consistency score instead. Ask \"What are the Infinity v2 rules?\" for the details. The text above describes Infinity v1, which still applies to runs started before 1 November 2026.",
+   "answer": "**Stage 1 (Infinity v3) — $50,000 evaluation account, free:**\n- Profit target **8% ($4,000)**, then close your trades to pass\n- Only **up to 2% ($1,000) of profit per day** counts toward the target (by closing time, UTC), so passing takes at least four winning days. Losing days count in full.\n- Daily loss limit **2.5% ($1,250)**, measured from your closed balance at 00:00 UTC\n- Maximum drawdown **6%, fixed**: your equity must stay above **$47,000**\n- **No stop loss** and **no per-trade risk limit** required\n- Size limits: **50 lots per order (20 on gold)**, 100 open positions and pending orders together; leverage 1:30 on forex, 1:15 on metals and indices, 1:1 on crypto\n- No minimum trades, days or score\n- One free attempt per calendar month\n\nRuns started before 1 December 2026 keep their own rules (Infinity v1 or v2). Ask \"Which rules apply to my run?\"",
    "follow_ups": [
-    "Why is there a daily profit cap?",
-    "What happens if I fail?"
+    "What are the Infinity v3 rules?",
+    "Infinity Stage 2 rules"
    ]
   },
   {
@@ -645,11 +643,14 @@
     "get funded stage",
     "$5000 stage",
     "funded simulation",
-    "stage 2 rules"
+    "stage 2 rules",
+    "trading days",
+    "top 3 wins"
    ],
-    "answer": "**Stage 2 — {{p:infinity_s2.balance}} simulated account:**\n- Profit target {{p:infinity_s2.target_pct}} ({{p:infinity_s2.target_amt}}); provisional {{p:infinity_s2.split_pct}} profit share\n- Max daily loss {{p:infinity_s2.daily_pct}}; max drawdown {{p:infinity_s2.dd_pct}} ({{p:infinity_s2.dd_mode}})\n- Minimum {{p:infinity_s2.min_days}} trading days and {{p:infinity_s2.min_trades}} independent exposure sessions\n- At least {{p:infinity_s2.prof_days_pct}} of trading days must be profitable\n- Max risk per trade {{p:infinity_s2.risk_pct}}, stop-loss required\n- Best day no more than 35% of positive profit\n\nStage 2 earnings are held. They become eligible for review only after the 5% Stage 3 milestone and its observation requirements are satisfied.\n\n**Infinity v2 (from 1 November 2026):** new and restarted runs have no minimum days or sessions and no daily profit cap. You pass on counted trades and a consistency score instead. Ask \"What are the Infinity v2 rules?\" for the details. The text above describes Infinity v1, which still applies to runs started before 1 November 2026.",
+   "answer": "**Stage 2 (Infinity v3) — $5,000 simulated account, 85% provisional profit share:**\n- Profit target **6% ($300)** of counted profit\n- At least **40 counted trades** over at least **10 trading days**\n- Consistency score **1.5** this stage and **1.5 lifetime** (all your Stage 2 and 3 trading, earlier runs included), worked out per trading day\n- No single day over **40%** of your counted profit, and your **3 biggest wins** at most **50%** of it\n- Daily loss **3% ($150)**; maximum drawdown **8% ($400), fixed**\n- **Stop loss on every trade** (at least 8 times the spread), max risk **0.5% ($25)** per counted trade\n- Profit counts only on trades held 5 minutes or more; crypto and JPN225 profit doesn't count\n- Pauses: 10 minutes on an instrument after a stop-out, 15 minutes after a losing trade, the rest of the day after 3 losing trades or a 2% loss; no trading 5 minutes either side of high-impact news; no new orders 21:55–22:15 UTC\n- A verified identity is needed to move up to Stage 3\n\nThe Stage 2 share is shown as held after you pass. It cannot be withdrawn before full Stage 3 completion, and the minimum withdrawal is $500.\n\nRuns started before 1 December 2026 keep their own rules (Infinity v1 or v2).",
    "follow_ups": [
-    "How do Infinity payouts work?"
+    "How do Infinity payouts work?",
+    "What is a counted trade and the consistency score?"
    ]
   },
   {
@@ -664,9 +665,10 @@
     "qualification",
     "$10000 stage",
     "stage 3 rules",
-    "qualify"
+    "qualify",
+    "lifetime score"
    ],
-    "answer": "**Stage 3 — {{p:infinity_s3.balance}} qualification account:**\n- Profit target {{p:infinity_s3.target_pct}} ({{p:infinity_s3.target_amt}})\n- Max daily loss {{p:infinity_s3.daily_pct}}; max drawdown {{p:infinity_s3.dd_pct}} ({{p:infinity_s3.dd_mode}})\n- Minimum {{p:infinity_s3.min_days}} trading days and {{p:infinity_s3.min_trades}} independent exposure sessions\n- Max risk per trade {{p:infinity_s3.risk_pct}}, stop-loss required\n- Best day no more than 30% of positive profit\n\nAt 5% closed profit, after all observation rules are met, held Stage 2 earnings become eligible for payout review. Completing the full target triggers the Stage 4 review.\n\n**Infinity v2 (from 1 November 2026):** new and restarted runs have no minimum days or sessions and no daily profit cap. You pass on counted trades and a consistency score instead. Ask \"What are the Infinity v2 rules?\" for the details. The text above describes Infinity v1, which still applies to runs started before 1 November 2026.",
+   "answer": "**Stage 3 (Infinity v3) — $10,000 qualification account:**\n- Profit target **6% ($600)** of counted profit\n- At least **60 counted trades** over at least **15 trading days**\n- Consistency score **1.5** this stage and **3.0 lifetime** (all your Stage 2 and 3 trading, earlier runs included)\n- No single day over **35%** of your counted profit, and your **3 biggest wins** at most **40%** of it\n- Daily loss **3% ($300)**; maximum drawdown **8% ($800), fixed**\n- Stop loss on every trade, max risk **0.5% ($50)** per counted trade, with the same pauses and news rule as Stage 2\n\nAfter full Stage 3 completion, eligible Stage 2 and Stage 3 shares combine for one payout request: 85% of that profit, at least $500 and at most $700, after identity and review checks. Stage 4 allocation is reviewed separately.\n\nRuns started before 1 December 2026 keep their own rules (Infinity v1 or v2).",
    "follow_ups": [
     "What is the quant review?",
     "How do Infinity payouts work?"
@@ -675,14 +677,12 @@
   {
    "id": "infinity-stage4",
    "topic": "infinity",
-   "title": "Infinity Stage 4 (professional account)",
+   "title": "Infinity Stage 4 (professional review)",
    "keywords": [
     "stage 4",
     "stage four",
     "infinity stage 4",
     "professional",
-    "a-book",
-    "real markets",
     "stage 4 capital",
     "how much capital stage 4",
     "500k",
@@ -693,7 +693,7 @@
     "capital increase",
     "grow my account"
    ],
-    "answer": "Completing Stage 3 makes you eligible for a **professional-allocation review**. It does not guarantee a live account, A-book routing or any particular allocation. Unless separate legal, treasury, broker and operational approval is granted in writing, the account remains simulated. Any approved allocation and later increase are discretionary and subject to ongoing risk controls.",
+   "answer": "**Stage 4 is an agreement between you and us, not another test.** $25K is only the default account we can open automatically. If your record is strong, we expect to offer much larger allocations from the start, **up to $300K or more**, and up to $500K or above in exceptional cases.\n\n- **Rules:** designed to be considerably more lenient than Stage 3, and **everything can be negotiated** with you: account size, daily loss and drawdown limits, risk per trade, profit split, payout frequency and scaling. Terms are agreed in writing.\n- **Profit split:** 85% to you as standard.\n- **Payouts:** bi-weekly, $500 minimum.\n- **Duration:** ongoing.\n\nWe make the final decision on size and terms, and no amount is guaranteed. Completing Stage 3 does not guarantee a live account. Stage 4 stays simulated until live-market access has had separate legal, treasury, broker and operational approval.",
    "follow_ups": [
     "What is the quant review?"
    ]
@@ -749,19 +749,22 @@
   {
    "id": "infinity-profit-cap",
    "topic": "infinity",
-   "title": "Why is there a daily profit cap in Stage 1?",
+   "title": "How much profit counts per day in Stage 1?",
    "keywords": [
     "daily profit cap",
     "profit cap",
     "cap on profit",
     "cant make more than",
     "max profit per day",
-     "1.5% cap",
     "profit limit per day",
-    "capped profit"
+    "capped profit",
+    "2% a day",
+    "profit per day"
    ],
-   "answer": "Stage 1 counts at most **{{p:infinity_s1.cap_pct}} profit per day** ({{p:infinity_s1.target_amt}} target overall). It exists so a single lucky trade or day can't pass the stage — the result has to be repeatable across days. Profit above the cap on a day doesn't count towards the target. Losses always count in full.\n\n**Infinity v2 (from 1 November 2026):** new and restarted runs have no minimum days or sessions and no daily profit cap. You pass on counted trades and a consistency score instead. Ask \"What are the Infinity v2 rules?\" for the details. The text above describes Infinity v1, which still applies to runs started before 1 November 2026.",
-   "follow_ups": []
+   "answer": "On **Infinity v3 Stage 1**, at most **2% of the starting balance ($1,000) of profit per UTC day** counts toward the 8% ($4,000) target. Days are grouped by when your trades close. You can keep trading and keep the profit in your balance; it just doesn't count toward the target above $1,000 that day. Losing days count in full. It means passing takes at least four winning days, so one lucky day can't pass the stage.\n\nStages 2 and 3 have no daily profit limit; instead, no single day may be more than 40% (Stage 3: 35%) of your counted profit.",
+   "follow_ups": [
+    "Infinity Stage 1 rules"
+   ]
   },
   {
    "id": "quant-review",
@@ -2125,24 +2128,44 @@
    ]
   },
   {
+   "id": "infinity-v3-rules",
+   "topic": "infinity",
+   "title": "What are the Infinity v3 rules?",
+   "keywords": [
+    "infinity v3",
+    "v3",
+    "new rules",
+    "new infinity rules",
+    "december rules",
+    "infinity rules",
+    "what changed",
+    "rules",
+    "50k",
+    "$50k",
+    "50000",
+    "50,000"
+   ],
+   "answer": "**Infinity v3** applies to every run started or restarted from **1 December 2026**.\n\n| | Stage 1 | Stage 2 | Stage 3 | Stage 4 |\n|---|---|---|---|---|\n| Account | $50,000 | $5,000 | $10,000 | $25,000 default, agreed with you |\n| Profit target | 8% | 6% | 6% | none |\n| Counted trades / trading days | none | 40 / 10 | 60 / 15 | none |\n| Consistency score | none | 1.5 this stage and 1.5 lifetime | 1.5 this stage and 3.0 lifetime | none |\n| Best day / top 3 wins | none | 40% / 50% | 35% / 40% | none |\n| Daily loss / max drawdown (fixed) | 2.5% / 6% | 3% / 8% | 3% / 8% | 4% / 10% default |\n| Stop loss · risk per trade | not required · no limit | required · 0.5% | required · 0.5% | required · 0.75% default |\n\n- **Stage 1 is one step.** Up to **2% profit a day** counts toward the 8% target, so it takes at least four winning days. Size limits: 50 lots per order (20 on gold), leverage 1:30 forex and 1:15 metals and indices.\n- **Stages 2 and 3:** profit counts only on trades held 5 minutes or more; crypto and JPN225 profit does not count. Pauses after losses and stop-outs, and no trading 5 minutes either side of high-impact news.\n- **Fixed drawdown:** the floor is measured from your starting balance and never moves. Daily loss is measured from your closed balance at 00:00 UTC.\n- **Stage 4** is agreed with you, with rules more lenient than Stage 3.\n- Payouts are unchanged: 85% of combined Stage 2 and Stage 3 profit, $500 minimum, $700 maximum.",
+   "follow_ups": [
+    "Infinity Stage 1 rules",
+    "What is a counted trade and the consistency score?",
+    "Which rules apply to my run?"
+   ]
+  },
+  {
    "id": "infinity-v2-rules",
    "topic": "infinity",
-   "title": "What are the Infinity v2 rules?",
+   "title": "What are the Infinity v2 rules (runs started in November 2026)?",
    "keywords": [
     "infinity v2",
     "v2",
-    "new rules",
-    "new infinity rules",
     "november rules",
-    "infinity rules",
-    "what changed",
-    "consistency score",
-    "counted trades",
+    "v2 rules",
     "no minimum days"
    ],
-   "answer": "**Infinity v2** applies to every run started or restarted from **1 November 2026**.\n\n| | Stage 1 | Stage 2 | Stage 3 | Stage 4 |\n|---|---|---|---|---|\n| Account | $1,000 | $5,000 | $10,000 | $25,000 |\n| Profit target | 4% | 7% | 8% | none |\n| Counted trades | 20 | 40 | 50 | none |\n| Consistency score | 1.0 | 1.65 this stage and 2.0 overall | 2.0 overall | none |\n| Best day | 35% | 35% | 30% | payout filters |\n| Daily loss / max drawdown | 2.5% / 5% | 2% / 4% | 2% / 4% | 2% / 4% |\n\n- **No minimum days or sessions** and **no daily profit cap**.\n- **Stop loss** on every trade, at least **8 times the spread**; tighten it or move it to break-even, never further away.\n- **Hold at least 5 minutes** for profit to count. Losses always count.\n- **After a stop-out** the instrument pauses for **10 minutes**.\n- **Daily loss** is measured from your closed balance at 00:00 UTC.\n- **Verified identity** is needed to move from Stage 2 to Stage 3.\n- Payouts are unchanged: 85% of combined Stage 2 and Stage 3 profit, $500 minimum, $700 maximum.",
+   "answer": "**Infinity v2** applies to runs started or restarted from **1 to 30 November 2026**, until they end or restart. New runs from 1 December 2026 are Infinity v3.\n\n| | Stage 1 | Stage 2 | Stage 3 | Stage 4 |\n|---|---|---|---|---|\n| Account | $1,000 | $5,000 | $10,000 | $25,000 |\n| Profit target | 4% | 7% | 8% | none |\n| Counted trades | 20 | 40 | 50 | none |\n| Consistency score | 1.0 | 1.65 this stage and 2.0 overall | 2.0 overall | none |\n| Best day | 35% | 35% | 30% | payout filters |\n| Daily loss / max drawdown | 2.5% / 5% | 2% / 4% | 2% / 4% | 2% / 4% |\n\n- **No minimum days or sessions** and **no daily profit cap**.\n- **Stop loss** on every trade, at least **8 times the spread**. You can move it either way within your risk limit, never remove it; if you don't set one within 30 seconds, IPFX adds one.\n- **Hold at least 5 minutes** for profit to count. Losses always count.\n- **After a stop-out** the instrument pauses for **10 minutes**.\n- **Daily loss** is measured from your closed balance at 00:00 UTC.\n- **Verified identity** is needed to move from Stage 2 to Stage 3.\n- Payouts: 85% of combined Stage 2 and Stage 3 profit, $500 minimum, $700 maximum.",
    "follow_ups": [
-    "What is a counted trade?",
+    "What is a counted trade and the consistency score?",
     "Which rules apply to my run?"
    ]
   },
@@ -2155,37 +2178,41 @@
     "counted trades",
     "consistency score",
     "overall score",
+    "lifetime score",
     "score",
     "what is r",
     "r result",
     "how is the score calculated",
-    "split tickets"
+    "split tickets",
+    "trading day"
    ],
-   "answer": "A **counted trade** is one trade, or several trades on the same instrument and direction opened while one of them is still open or within **15 minutes** of the last entry. They share one risk limit and count once.\n\nEach counted trade gets a result in **R**: its profit or loss divided by the risk to your opening stop (capped at plus or minus 5R for the score only).\n\nYour **consistency score** is your average R divided by (the spread of your R results, treated as at least 0.5, divided by the square root of the number of counted trades). Steady positive trading raises it; one lucky trade cannot push it far.\n\nIPFX Markets shows your **overall score** (every counted trade in this run) at all times and tells you the new score after each counted trade.",
+   "answer": "A **counted trade** is one trade, or several trades on the same instrument and direction opened while one of them is still open or within **15 minutes** of the last entry. They share one risk limit and count once.\n\nEach counted trade gets a result in **R**: its profit or loss divided by the risk to your opening stop.\n\n**Infinity v3 (Stages 2 and 3):** the score is worked out per **trading day**. Each day's result is the sum of that day's R (each counted trade counts up to +5R). Your score is the average day result multiplied by the square root of the number of trading days, divided by the spread of your day results (treated as at least 0.5). Steady winning days raise it; one big day does not. Your **lifetime score** uses all your v3 Stage 2 and 3 trading, earlier runs included. Stage 1 has no score.\n\n**Infinity v2:** the score is your average R (capped at plus or minus 5R) divided by (the spread of your R results, treated as at least 0.5, divided by the square root of the number of counted trades).\n\nIPFX Markets shows your score at all times and tells you the new score after each counted trade.",
    "follow_ups": [
-    "What are the Infinity v2 rules?",
+    "What are the Infinity v3 rules?",
     "Which rules apply to my run?"
    ]
   },
   {
    "id": "infinity-v2-which-rules",
    "topic": "infinity",
-   "title": "Which rules apply to my run, v1 or v2?",
+   "title": "Which rules apply to my run, v1, v2 or v3?",
    "keywords": [
     "which rules",
     "v1",
     "infinity v1",
     "my rules",
     "started before november",
+    "started before december",
     "old rules",
     "switch to v2",
+    "switch to v3",
     "switch",
     "keep my rules"
    ],
-   "answer": "Your run keeps the rules it started with.\n\n- **Started before 1 November 2026:** Infinity v1, unchanged, until it ends (a breach) or you restart.\n- **Started or restarted from 1 November 2026:** Infinity v2.\n- **Switching:** you can switch a v1 run to v2 from IPFX Markets when you have no open positions or pending orders. It is **one-way**. Your balance, loss limits and any held Stage 2 profit carry over; the v2 counted trades and score start from the switch, and your target is measured from your balance at the switch.\n\nThe badge next to the CHALLENGE/DEMO toggle on IPFX Markets shows which version your account is on.",
+   "answer": "Your run keeps the rules it started with, including in its later stages.\n\n- **Started before 1 November 2026:** Infinity v1, until it ends (a breach) or you restart.\n- **Started or restarted in November 2026:** Infinity v2 (see the [Infinity v2 rules page](/infinity-v2.html)).\n- **Started or restarted from 1 December 2026:** Infinity v3 (the [Infinity page](/infinity.html)).\n- **Moving to v3:** a run cannot be switched to v3. Use your monthly Stage 1 attempt with **Restart Challenge** on IPFX Markets to start a fresh v3 run. A v1 run can still be switched to v2 when it has no open positions or pending orders.\n\nThe badge next to the CHALLENGE/DEMO toggle on IPFX Markets shows which version your account is on.",
    "follow_ups": [
-    "How do I restart?",
-    "What are the Infinity v2 rules?"
+    "What are the Infinity v3 rules?",
+    "How do I restart my Infinity challenge?"
    ]
   },
   {
@@ -2203,10 +2230,9 @@
     "restart this month",
     "start from zero"
    ],
-   "answer": "Every trader has **one free Stage 1 restart each calendar month**, and it resets on the 1st.\n\n1. On IPFX Markets, click **Restart Challenge** next to the CHALLENGE/DEMO toggle (it shows how many restarts you have left).\n2. Close any open positions and cancel pending orders first.\n3. Read the **Infinity v2** requirements, tick the agreement box and click **Agree and restart**.\n\nYou start again from zero with a new $1,000 Stage 1 account on Infinity v2. Your current run ends and its progress does not carry over; your records and any payouts already due are kept.",
+   "answer": "Every trader has **one free Stage 1 attempt each calendar month**, and it resets on the 1st.\n\n1. On IPFX Markets, click **Restart Challenge** next to the CHALLENGE/DEMO toggle (it shows how many restarts you have left).\n2. Close any open positions and cancel pending orders first.\n3. Read the requirements, tick the agreement box and click **Agree and restart**.\n\nFrom 1 December 2026 a restart starts a new **$50,000 Stage 1 account on Infinity v3**. Your current run ends and its progress does not carry over; your records and any payouts already due are kept.",
    "follow_ups": [
-    "What are the Infinity v2 rules?",
-    "Which rules apply to my run?"
+    "What are the Infinity v3 rules?"
    ]
   }
  ]

@@ -771,24 +771,24 @@
         }
 
         /* Phase 1: Subtle */
-        .phase-card:nth-child(1) {
+        #infinityStage1Card {
             transform: scale(0.97);
             opacity: 0.9;
         }
 
         /* Phase 2: Medium */
-        .phase-card:nth-child(2) {
+        #infinityStage2Card {
             border-color: rgba(37, 99, 235, 0.2);
             background: rgba(255, 255, 255, 0.02);
         }
 
         /* Phase 3: Qualification */
-        .phase-card:nth-child(3) {
+        #infinityStage3Card {
             border-color: rgba(16, 185, 129, 0.25);
             background: rgba(16, 185, 129, 0.03);
         }
 
-        .phase-card:nth-child(3)::before {
+        #infinityStage3Card::before {
             content: 'QUALIFICATION';
             position: absolute;
             top: 1rem;
@@ -804,14 +804,14 @@
         }
 
         /* Phase 4: Prominent */
-        .phase-card:nth-child(4) {
+        #infinityStage4Card {
             transform: scale(1.02);
             border: 2px solid rgba(37, 99, 235, 0.4);
             background: linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(30, 58, 138, 0.05));
             box-shadow: 0 8px 32px rgba(37, 99, 235, 0.15);
         }
 
-        .phase-card:nth-child(4)::before {
+        #infinityStage4Card::before {
             content: 'PROFESSIONAL';
             position: absolute;
             top: 1rem;
@@ -830,7 +830,7 @@
             border-color: rgba(37, 99, 235, 0.25);
         }
 
-        .phase-card:nth-child(4):hover {
+        #infinityStage4Card:hover {
             transform: scale(1.03);
             box-shadow: 0 12px 40px rgba(37, 99, 235, 0.25);
         }
@@ -1787,7 +1787,7 @@
                     <div class="page-badge">100% FREE TO START</div>
                     <h1>The <span class="highlight">Infinity Challenge</span></h1>
                     <p class="hero-description">
-                        Start with $1K free capital. Scale to $500K.<br>
+                        Start with a free $50K evaluation account. Scale to $500K.<br>
                         No fees. 4 stages. Trading results are assessed over time; no short challenge can remove luck completely.
                     </p>
                     <div class="hero-cta">
@@ -1807,8 +1807,8 @@
             <div class="peek-strip">
                 <div class="peek-stat">
                     <span class="peek-stat-dot"></span>
-                    <span class="peek-stat-value">$1K</span>
-                    <span>Free starting capital</span>
+                    <span class="peek-stat-value">$50K</span>
+                    <span>Free evaluation account</span>
                 </div>
                 <div class="peek-stat">
                     <span class="peek-stat-dot"></span>
@@ -1839,23 +1839,23 @@
                     <div class="how-it-works-flow">
                         <div class="step-card reveal">
                             <div class="step-badge">1</div>
-                            <div class="step-capital">$1,000</div>
+                            <div class="step-capital">$50,000</div>
                             <h3>Prove It</h3>
-                            <p>4% target with at least 20 counted trades and a consistency score of 1.0. No minimum days or sessions. Max 0.50% risk per counted trade. No daily profit cap.</p>
+                            <p>One step: an 8% target, counting up to 2% profit a day. 2.5% daily loss and a fixed 6% drawdown. No stop loss or per-trade risk limit needed, and no minimum trades or days.</p>
                         </div>
 
                         <div class="step-card reveal">
                             <div class="step-badge">2</div>
                             <div class="step-capital">$5,000</div>
                             <h3>Get Funded</h3>
-                            <p>7% target with 40 counted trades, a stage score of 1.65 and an overall score of 2.0. Best day capped at 35% of your profit. Verify your identity to move up.</p>
+                            <p>6% target with 40 counted trades over at least 10 trading days and a consistency score of 1.5. No single day over 40% of your profit. Verify your identity to move up.</p>
                         </div>
 
                         <div class="step-card reveal">
                             <div class="step-badge">3</div>
                             <div class="step-capital">$10,000</div>
                             <h3>Qualify &amp; Get Paid</h3>
-                            <p>8% target with 50 counted trades and an overall score of 2.0. Stage 2 earnings remain visible but held. After full Stage 3 completion, eligible Stage 2 and Stage 3 earnings combine for a payout request, subject to the $500 minimum, the $700 maximum Stage 3 payout and published checks.</p>
+                            <p>6% target with 60 counted trades over at least 15 trading days, a stage score of 1.5 and a lifetime score of 3.0. Stage 2 earnings remain visible but held. After full Stage 3 completion, eligible Stage 2 and Stage 3 earnings combine for a payout request, subject to the $500 minimum and the $700 maximum.</p>
                         </div>
 
                         <div class="step-card reveal">
@@ -1870,7 +1870,7 @@
                 <!-- Inline CTA -->
                 <div style="text-align: center; margin-top: 3rem;">
                     <a href="/start-challenge.html?type=infinity" class="btn-primary">Start Your Free Challenge →</a>
-                    <p style="color: var(--muted); margin-top: 1rem; font-size: 0.9rem;">No credit card required • Application reviewed by our team • Free $1,000 evaluation account</p>
+                    <p style="color: var(--muted); margin-top: 1rem; font-size: 0.9rem;">No credit card required • Application reviewed by our team • Free $50,000 evaluation account</p>
                 </div>
             </section>
 
@@ -1880,61 +1880,61 @@
                     <h2 class="section-title">Full Transparency: The 4-Stage Pathway</h2>
                     <p class="section-subtitle">Published rules measure performance and risk over time; a stage pass alone cannot prove future profitability.</p>
 
-                    <div class="reveal" id="infinityV2Notice" style="border:1px solid rgba(37,99,235,.45);background:rgba(37,99,235,.08);border-radius:14px;padding:1.25rem 1.4rem;margin:0 0 2rem;">
-                        <p style="margin:0 0 .6rem;font-weight:700;color:var(--fg,#fff);">Infinity v2: the rules below apply to every run started or restarted from 1 November 2026.</p>
-                        <p style="margin:0 0 .9rem;color:var(--muted,#a0a0a0);">Runs started before then keep their existing (v1) rules until they end or restart. <strong>Every trader gets one free restart each calendar month, including this month:</strong> use <em>Restart Challenge</em> on IPFX Markets to start a fresh Infinity v2 run from Stage 1, or keep your current run. You can also switch a v1 run to v2 from IPFX Markets when you have no open positions; switching is one-way. Full rules: <a href="/terms.html" style="color:#60a5fa;">Terms clause 4.6A</a> and the <a href="/infinity-v2.html" style="color:#60a5fa;">Infinity v2 rules page</a>.</p>
+                    <div class="reveal" id="infinityV3Notice" style="border:1px solid rgba(37,99,235,.45);background:rgba(37,99,235,.08);border-radius:14px;padding:1.25rem 1.4rem;margin:0 0 2rem;">
+                        <p style="margin:0 0 .6rem;font-weight:700;color:var(--fg,#fff);">Infinity v3: the rules below apply to every run started or restarted from 1 December 2026.</p>
+                        <p style="margin:0 0 .9rem;color:var(--muted,#a0a0a0);">Runs started before then keep their own rules (Infinity v1 or v2) until they end or restart. <strong>Every trader gets one free Stage 1 attempt each calendar month:</strong> use <em>Restart Challenge</em> on IPFX Markets to start a fresh Infinity v3 run, or keep your current run. Full rules: <a href="/terms.html" style="color:#60a5fa;">Terms clause 4.6B</a>. Rules for runs started in November: the <a href="/infinity-v2.html" style="color:#60a5fa;">Infinity v2 rules page</a>.</p>
                         <ul style="margin:0;padding-left:1.2rem;color:var(--muted,#a0a0a0);line-height:1.7;">
+                            <li><strong>Stage 1 is one step:</strong> reach the target inside the loss limits. No stop loss or per-trade risk limit is needed, only size limits (50 lots per order, 20 on gold) and leverage.</li>
+                            <li><strong>Daily profit counting on Stage 1:</strong> up to 2% profit a day counts toward the 8% target, so it takes at least 4 winning days. Losing days count in full.</li>
+                            <li><strong>Stages 2 and 3 prove your edge:</strong> a stop loss on every trade, 0.5% risk per counted trade, minimum trades and trading days, and a consistency score worked out per trading day.</li>
                             <li><strong>Counted trades:</strong> trades on the same instrument and direction opened while one is open or within 15 minutes count as one trade, sharing one risk limit.</li>
-                            <li><strong>Consistency score:</strong> how clearly your wins outweigh your losses across your counted trades, shown live and after every trade on IPFX Markets.</li>
-                            <li><strong>Stop loss on every trade,</strong> at least 8× the current spread. Tighten it or move it to break-even, never further away.</li>
-                            <li><strong>Hold at least 5 minutes</strong> for profit to count. Losses always count.</li>
-                            <li><strong>After a stop-out,</strong> that instrument pauses for 10 minutes.</li>
-                            <li><strong>No daily profit cap</strong> and no minimum trading days. Daily loss is measured from your closed balance at 00:00 UTC.</li>
+                            <li><strong>Fixed loss floors:</strong> the drawdown limit is measured from your starting balance and never moves. Daily loss is measured from your closed balance at 00:00 UTC.</li>
+                            <li><strong>Stage 4 is agreed with you,</strong> with rules more lenient than Stage 3.</li>
                         </ul>
                     </div>
 
                     <!-- Stage 1 -->
-                <div class="phase-card reveal">
+                <div class="phase-card reveal" id="infinityStage1Card">
                     <div class="phase-header">
                         <div class="phase-title-group">
                             <h3>Stage 1: Evaluation</h3>
-                            <div class="phase-subtitle">Free • Prove Your Skill</div>
+                            <div class="phase-subtitle">Free • One Step</div>
                         </div>
-                        <div class="phase-capital">$1,000</div>
+                        <div class="phase-capital">$50,000</div>
                     </div>
 
                     <p class="phase-description">
-                        Start completely free. Reach 4% with at least <strong>20 counted trades</strong> and a <strong>consistency score of 1.0</strong> or more, with no single day over 35% of your profit. There are no minimum days or sessions: you pass as soon as your results show it. Trades on the same instrument and direction within 15 minutes count as one counted trade, so splitting one idea into many tickets adds nothing (see the FAQ below).
+                        Start completely free with a <strong>$50,000</strong> evaluation account. Reach the <strong>8% ($4,000) target</strong> without breaking a loss limit, then close your trades. Up to <strong>2% ($1,000) of profit a day</strong> counts toward the target, so passing takes at least four winning days; losing days count in full. You choose your own size and stops: <strong>no stop loss and no per-trade risk limit</strong> are required. There are no minimum trades, days or scores.
                     </p>
 
                     <div class="phase-details-grid">
                         <div class="detail-item">
                             <span>Profit Target</span>
-                            <span data-preset="infinity_s1" data-field="target">$40 (4%)</span>
+                            <span>$4,000 (8%)</span>
+                        </div>
+                        <div class="detail-item">
+                            <span>Counted Each Day</span>
+                            <span>Up to $1,000 (2%)</span>
                         </div>
                         <div class="detail-item">
                             <span>Daily Loss Limit</span>
-                            <span data-preset="infinity_s1" data-field="daily">$25 (2.5%)</span>
+                            <span>$1,250 (2.5%)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Trailing Drawdown</span>
-                            <span data-preset="infinity_s1" data-field="dd">$50 (5%)</span>
+                            <span>Max Drawdown (Fixed)</span>
+                            <span>$3,000 (6%) · floor $47,000</span>
                         </div>
                         <div class="detail-item">
-                            <span>Counted Trades</span>
-                            <span>20 minimum</span>
+                            <span>Stop Loss / Risk Limit</span>
+                            <span>Not required</span>
                         </div>
                         <div class="detail-item">
-                            <span>Consistency Score</span>
-                            <span>1.0 or more</span>
+                            <span>Max Lots / Order</span>
+                            <span>50 (20 on gold)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Max Risk / Counted Trade</span>
-                            <span data-preset="infinity_s1" data-field="risk">0.5% ($5)</span>
-                        </div>
-                        <div class="detail-item">
-                            <span>Daily Profit Cap</span>
-                            <span>None</span>
+                            <span>Leverage</span>
+                            <span>1:30 FX · 1:15 metals &amp; indices</span>
                         </div>
                         <div class="detail-item">
                             <span>Max Attempts</span>
@@ -1948,7 +1948,7 @@
                 </div>
 
                 <!-- Stage 2 -->
-                <div class="phase-card reveal">
+                <div class="phase-card reveal" id="infinityStage2Card">
                     <div class="phase-header">
                         <div class="phase-title-group">
                             <h3>Stage 2: Funded Simulation (B-Book)</h3>
@@ -1958,13 +1958,13 @@
                     </div>
 
                     <p class="phase-description">
-                        Trade a $5,000 simulated account with a provisional 85% profit share. Reach 7% with at least <strong>40 new counted trades</strong>, a <strong>Stage 2 consistency score of 1.65</strong> and an <strong>overall score of 2.0</strong> across Stages 1–2, with no single day over 35% of your profit. Moving up to Stage 3 requires a verified identity; your account keeps trading while it is checked. Your Stage 2 share is shown as held and can be withdrawn only after Stage 3 is complete.
+                        Trade a $5,000 simulated account with a provisional 85% profit share. Reach 6% with at least <strong>40 counted trades</strong> over at least <strong>10 trading days</strong>, a <strong>consistency score of 1.5</strong> this stage and <strong>1.5 lifetime</strong>, no single day over 40% of your profit and your three biggest wins no more than 50% of it. Every trade needs a stop loss and risks at most 0.5%. Moving up to Stage 3 requires a verified identity; your account keeps trading while it is checked. Your Stage 2 share is shown as held and can be withdrawn only after Stage 3 is complete.
                     </p>
 
                     <div class="phase-details-grid">
                         <div class="detail-item">
                             <span>Profit Target</span>
-                            <span data-preset="infinity_s2" data-field="target">$350 (7%)</span>
+                            <span>$300 (6%)</span>
                         </div>
                         <div class="detail-item">
                             <span>Profit Split</span>
@@ -1972,27 +1972,27 @@
                         </div>
                         <div class="detail-item">
                             <span>Daily Loss Limit</span>
-                            <span data-preset="infinity_s2" data-field="daily">$100 (2%)</span>
+                            <span>$150 (3%)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Trailing Drawdown</span>
-                            <span data-preset="infinity_s2" data-field="dd">$200 (4%)</span>
+                            <span>Max Drawdown (Fixed)</span>
+                            <span>$400 (8%)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Counted Trades</span>
-                            <span>40 minimum</span>
+                            <span>Counted Trades / Days</span>
+                            <span>40 trades · 10 trading days</span>
                         </div>
                         <div class="detail-item">
                             <span>Consistency Score</span>
-                            <span>1.65 this stage · 2.0 overall</span>
+                            <span>1.5 this stage · 1.5 lifetime</span>
                         </div>
                         <div class="detail-item">
-                            <span>Max Risk / Trade</span>
-                            <span data-preset="infinity_s2" data-field="risk">0.35% ($17.50)</span>
+                            <span>Max Risk / Counted Trade</span>
+                            <span>0.5% ($25)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Model Type</span>
-                            <span>B-Book (Sim)</span>
+                            <span>Best Day · Top 3 Wins</span>
+                            <span>≤ 40% · ≤ 50% of profit</span>
                         </div>
                         <div class="detail-item">
                             <span>Payouts</span>
@@ -2012,13 +2012,13 @@
                     </div>
 
                     <p class="phase-description">
-                        Complete the <strong>8% ($800) target</strong> with at least <strong>50 new counted trades</strong>, an <strong>overall consistency score of 2.0</strong> across Stages 1–3 and the 30% best-day rule. The Stage 2 share remains visible but held throughout Stage 3. Only after the full stage is passed do eligible Stage 2 and Stage 3 shares combine for a payout request of at least <strong>$500</strong>, subject to identity and published payout checks. The Stage 3 payout is 85% of that combined eligible profit, up to a maximum of <strong>$700</strong>. Reaching the full 8% target and passing every published check unlocks your payout request. Stage 4 allocation is reviewed separately.
+                        Complete the <strong>6% ($600) target</strong> with at least <strong>60 counted trades</strong> over at least <strong>15 trading days</strong>, a <strong>consistency score of 1.5</strong> this stage and a <strong>lifetime score of 3.0</strong> across all your Stage 2 and 3 trading, no single day over 35% of your profit and your three biggest wins no more than 40% of it. The Stage 2 share remains visible but held throughout Stage 3. Only after the full stage is passed do eligible Stage 2 and Stage 3 shares combine for a payout request of at least <strong>$500</strong>, subject to identity and published payout checks. The Stage 3 payout is 85% of that combined eligible profit, up to a maximum of <strong>$700</strong>. Stage 4 allocation is reviewed separately.
                     </p>
 
                     <div class="phase-details-grid">
                         <div class="detail-item">
                             <span>Profit Target</span>
-                            <span data-preset="infinity_s3" data-field="target_rev">8% ($800)</span>
+                            <span>6% ($600)</span>
                         </div>
                         <div class="detail-item">
                             <span>Stage 2 Earnings</span>
@@ -2029,20 +2029,20 @@
                             <span style="color: var(--success);">After Stage 3 completion · $500 minimum</span>
                         </div>
                         <div class="detail-item">
-                            <span>Daily Loss Limit</span>
-                            <span data-preset="infinity_s3" data-field="daily">$200 (2%)</span>
+                            <span>Daily Loss · Max Drawdown</span>
+                            <span>$300 (3%) · $800 (8%, fixed)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Max Risk / Trade</span>
-                            <span data-preset="infinity_s3" data-field="risk">0.35% ($35)</span>
+                            <span>Max Risk / Counted Trade</span>
+                            <span>0.5% ($50)</span>
                         </div>
                         <div class="detail-item">
-                            <span>Counted Trades</span>
-                            <span>50 minimum</span>
+                            <span>Counted Trades / Days</span>
+                            <span>60 trades · 15 trading days</span>
                         </div>
                         <div class="detail-item">
                             <span>Consistency Score</span>
-                            <span>2.0 overall (Stages 1–3)</span>
+                            <span>1.5 this stage · 3.0 lifetime</span>
                         </div>
                         <div class="detail-item">
                             <span>Review Timeline</span>
@@ -2182,11 +2182,11 @@
                 <div class="faq-container">
                     <div class="faq-item">
                         <div class="faq-question">
-                            <span>I started before 1 November 2026. Which rules apply to me?</span>
+                            <span>I started before 1 December 2026. Which rules apply to me?</span>
                             <span class="faq-icon">+</span>
                         </div>
                         <div class="faq-answer">
-                            <p>Your current run keeps its existing (v1) rules, unchanged, until it ends or you restart. Every run started or restarted from 1 November 2026 uses Infinity v2. You can switch your current run to v2 at any time from IPFX Markets when you have no open positions; your balance and loss limits carry over, the v2 counted trades and score start from the switch, and your target is measured from your balance at the switch. Switching is one-way.</p>
+                            <p>Your current run keeps its own rules, unchanged, until it ends or you restart: runs started before 1 November 2026 are Infinity v1, and runs started in November are Infinity v2 (see the <a href="/infinity-v2.html" style="color:#60a5fa;">Infinity v2 rules page</a>). Every run started or restarted from 1 December 2026 uses Infinity v3, the rules on this page. A run cannot be switched to v3; to move to v3, use your monthly Stage 1 attempt with <em>Restart Challenge</em> on IPFX Markets. A v1 run can still be switched to v2 from IPFX Markets when it has no open positions.</p>
                         </div>
                     </div>
 
@@ -2196,7 +2196,7 @@
                             <span class="faq-icon">+</span>
                         </div>
                         <div class="faq-answer">
-                            <p>Yes. No payment, no credit card, no hidden fees. Once your application is approved (we aim to review within 24 hours) you get a $1,000 Stage 1 evaluation account. You have one free Stage 1 attempt per calendar month. If it fails, you can start again from the 1st of the next month, subject to approval and no active account.</p>
+                            <p>Yes. No payment, no credit card, no hidden fees. Once your application is approved (we aim to review within 24 hours) you get a $50,000 Stage 1 evaluation account. You have one free Stage 1 attempt per calendar month. If it fails, you can start again from the 1st of the next month, subject to approval and no active account.</p>
                         </div>
                     </div>
 
@@ -2209,6 +2209,7 @@
                             <p>A <strong>counted trade</strong> is one trade, or several trades on the same instrument and direction opened while one of them is still open or within <strong>15 minutes</strong> of the last entry. They share one risk limit and count once.</p>
                             <p><strong>Example:</strong> you buy EURUSD at 09:00, add a second ticket at 09:10 and close both at 09:40: that is <strong>one</strong> counted trade. A GBPUSD trade at 09:20 is a separate counted trade (different instrument).</p>
                             <p>Each counted trade gets a result in <strong>R</strong>: its profit or loss divided by the risk to your opening stop. Your <strong>consistency score</strong> is your average R divided by (the spread of your R results, treated as at least 0.5, divided by the square root of the number of counted trades). Steady positive trading raises it; one lucky trade cannot push it far. IPFX Markets shows your overall score at all times and tells you the new score after each counted trade.</p>
+                            <p>On Infinity v3, Stages 2 and 3 score <strong>trading days</strong> instead of single trades: each day's result is the sum of that day's R (each counted trade counts up to +5R), and your score is the average day result multiplied by the square root of the number of trading days, divided by the spread of your day results (treated as at least 0.5). Stage 1 has no score.</p>
                         </div>
                     </div>
 
@@ -2218,7 +2219,7 @@
                             <span class="faq-icon">+</span>
                         </div>
                         <div class="faq-answer">
-                            <p>Your provisional Stage 2 share appears as held earnings after you pass Stage 2. You cannot withdraw it until you complete the full 8% Stage 3 target. Once you complete the full 8% Stage 3 target and every published rule, eligible Stage 2 and Stage 3 shares combine for one payout request of 85% of that profit, up to a maximum of $700. The minimum withdrawal is $500 across all programmes; identity and payout checks still apply. Trades must be held for at least 1 minute to be eligible for payouts: profit from a trade closed within 60 seconds of opening is not paid out (losses still count), and IPFX Markets warns you before you close a trade that early.</p>
+                            <p>Your provisional Stage 2 share appears as held earnings after you pass Stage 2. You cannot withdraw it until you complete Stage 3. Once you complete the full Stage 3 target and every published rule, eligible Stage 2 and Stage 3 shares combine for one payout request of 85% of that profit, up to a maximum of $700. The minimum withdrawal is $500 across all programmes; identity and payout checks still apply. On Infinity v3 Stages 2 and 3, profit from a trade closed less than 5 minutes after opening does not count (losses still count), and IPFX Markets shows a timer on each position.</p>
                         </div>
                     </div>
 
@@ -2234,11 +2235,11 @@
 
                     <div class="faq-item">
                         <div class="faq-question">
-                            <span>Why a consistency score instead of minimum days?</span>
+                            <span>Why a consistency score as well as minimum days?</span>
                             <span class="faq-icon">+</span>
                         </div>
                         <div class="faq-answer">
-                            <p>Minimum days and sessions measured time, not skill. The consistency score measures whether your wins steadily outweigh your losses, so a strong trader can pass as soon as the results show it, while one lucky day cannot. There is no daily profit cap: winners are never closed for you. The best-day rule (35%, or 30% in Stage 3) still stops one day from carrying the whole result.</p>
+                            <p>Minimum days alone measure time, not skill, and a score alone can be reached in a few lucky days. On Infinity v3, Stages 2 and 3 use both: at least 10 and 15 trading days, and a consistency score worked out per trading day, so steady winning days raise it and one big day does not. The best-day and top-3-wins rules stop a single day or a handful of trades from carrying the whole result. Your lifetime score counts all your Stage 2 and 3 trading, including earlier runs, so restarting does not wipe a weak record. Stage 1 has no score: only the target, the daily counting limit and the loss limits.</p>
                         </div>
                     </div>
 

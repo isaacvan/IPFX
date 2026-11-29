@@ -21,7 +21,7 @@
   if(p?.scoring_pending&&!o.n)return '<span class="iv2-ov-k">'+label+'</span><span class="iv2-ov-v">updating…</span>';
   const ok=need!=null&&o.score>=need;
   return '<span class="iv2-ov-k">'+label+'</span><span class="iv2-ov-v '+(ok?'ok':'')+'">'+(o.n?fmt(o.score):'—')+'</span>'+
-   '<span class="iv2-ov-s">'+o.n+' counted trade'+(o.n===1?'':'s')+(v3(a)?' in your Stage 2'+(Number(a.stage)>=3?'–3':'')+' record':' this run')+(need!=null?' · Stage '+a.stage+' needs '+needTxt(need):'')+(p?.scoring_pending?' · updating…':'')+'</span>';}
+   '<span class="iv2-ov-s">'+o.n+' counted trade'+(o.n===1?'':'s')+(v3(a)?' in your Stage 2–3 record':' this run')+(need!=null?' · Stage '+a.stage+' needs '+needTxt(need):'')+(p?.scoring_pending?' · updating…':'')+'</span>';}
  function scoreToast(now,prev,a){let t=$('iv2ScoreToast');
   if(!t){t=document.createElement('div');t.id='iv2ScoreToast';t.setAttribute('role','status');t.setAttribute('aria-live','polite');document.body.appendChild(t);}
   const d=now.score-prev.score,need=needed(a.infinity_v2?.rules),arrow=d>0.005?'▲':d<-0.005?'▼':'■';
@@ -115,7 +115,7 @@
   const need=[],risk=of(r.risk_pct||0),mins=Number(r.min_hold_seconds||300)/60,pause=Number(r.stop_pause_seconds||600)/60,gap=r.group_gap_minutes||15,nb=r.news_blackout_minutes||5;
   need.push('Profit target <b>'+pc(r.target_pct)+' ('+of(r.target_pct)+')</b> of counted profit');
   if(r.min_counted_trades)need.push('At least <b>'+r.min_counted_trades+' counted trades</b> over at least <b>'+(r.min_trading_days||0)+' trading days</b> in this stage');
-  if(r.stage_score!=null)need.push('Consistency score <b>'+needTxt(r.stage_score)+'</b> this stage, and <b>'+needTxt(r.lifetime_score)+'</b> across all your Stage 2'+(stage>=3?'–3':'')+' trades, failed runs included');
+  if(r.stage_score!=null)need.push('Consistency score <b>'+needTxt(r.stage_score)+'</b> this stage, and <b>'+needTxt(r.lifetime_score)+'</b> across all your Stage 2 and 3 trading, earlier runs included');
   if(r.best_day_share!=null)need.push('No single day over <b>'+pc(r.best_day_share*100)+'</b> of your counted profit, and your <b>3 biggest wins</b> at most <b>'+pc(r.top3_share*100)+'</b> of it');
   if(stage===2)need.push('A verified identity to move up to Stage 3');
   return '<div class="rs-sub">The goal</div><ul class="rs-rules">'+li('Show <b>steady results, not luck</b>. You move up the moment <b>every</b> requirement below is met at once, with no open trades.')+need.map(li).join('')+'</ul>'+
