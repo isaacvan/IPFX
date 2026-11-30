@@ -96,7 +96,7 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
       <span>IPFX Capital</span>
       <span>Governed by English Law</span>
       <span>Last updated: 30 November 2026</span>
-      <span>Version 2.4</span>
+      <span>Version 2.5</span>
     </div>
   </div>
 
@@ -138,7 +138,7 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
     <p>In these Terms and Conditions, the following definitions apply:</p>
     <table class="def-table">
       <tr><td>"Company", "we", "us", "our"</td><td>IPFX Capital, operated by Paul Adeniji. References to the Company mean the operator of the IPFX Capital platform. Contact: enquiries@ipfxcapital.com.</td></tr>
-      <tr><td>"Platform"</td><td>The IPFX Capital website (ipfxcapital.com), the IPFX Markets trading interface, the dashboard, and all associated software, tools, and services operated by the Company. <strong>IPFX Markets is the sole trading interface through which all Participants must conduct their trading activity.</strong> No third-party trading platforms (including MetaTrader 4, MetaTrader 5, cTrader, or any other external software) are authorised or supported for use in connection with any Challenge or Funded Account. All trades must be placed directly through IPFX Markets.</td></tr>
+      <tr><td>"Platform"</td><td>The IPFX Capital website (ipfxcapital.com), the IPFX Markets trading interface, the dashboard, and all associated software, tools, and services operated by the Company. <strong>IPFX Markets is the sole trading interface through which all Participants must conduct their trading activity.</strong> No third-party trading platforms (including MetaTrader 4, MetaTrader 5, cTrader, or any other external software) are authorised or supported for use in connection with any Challenge or Funded Account. All trades must be placed directly through IPFX Markets, by hand or through the IPFX trading API under clause 8.4.</td></tr>
       <tr><td>"User", "you", "Participant"</td><td>Any individual who registers an account, purchases a Challenge, or accesses any part of the Platform.</td></tr>
       <tr><td>"Challenge"</td><td>A free or paid evaluation programme offered by the Company, including the Traditional Challenge, Infinity Challenge, and Personalised Application Challenge (PAC), through which a Participant may demonstrate trading ability.</td></tr>
       <tr><td>"Evaluation Account"</td><td>A simulated trading account provided to a Participant during a Challenge, funded with virtual capital for assessment purposes only. This is not a live trading account; no real funds are placed or risked by the Participant during evaluation.</td></tr>
@@ -642,15 +642,17 @@ footer-note{display:block;margin-top:4rem;padding-top:2rem;border-top:1px solid 
     </div>
     <p>The Company uses automated pattern-matching analysis, cross-account trade correlation detection, IP address logging, and device fingerprinting to identify prohibited copying between IPFX accounts. Correlated trading across two or more accounts will trigger an investigation. Accounts that independently copy the same permitted outside source are not in breach for that reason alone; accounts found to be part of a prohibited arrangement may be terminated.</p>
 
-    <h3>8.4 Algorithmic Trading — Submission and Approval Required</h3>
-    <p>All trading on the Platform must be conducted directly through IPFX Markets. Third-party trading software, Expert Advisors (EAs), external bots, or any application that connects to the Platform programmatically without Company authorisation is strictly prohibited. Algorithmic trading strategies may only operate on a Participant's account where all of the following conditions are met:</p>
+    <h3>8.4 Automated Trading</h3>
+    <p>You may trade your account with your own automated strategy ("bot"), provided it connects only through the IPFX trading API using the personal API key issued to you in your dashboard. No prior approval is needed. This clause applies from 30 November 2026 and replaces the earlier requirement to have each strategy approved.</p>
     <ul>
-      <li>The strategy has been submitted to the Company in full via the Platform's designated algorithmic strategy submission tool, including the complete strategy code, the programming language used, and the intended maximum risk per trade;</li>
-      <li>The Company has reviewed and explicitly approved the strategy in writing before it is activated on any account. Submission alone does not constitute approval;</li>
-      <li>The approved strategy operates exclusively within the trading parameters applicable to the Participant's programme and does not exploit any Prohibited Practice;</li>
-      <li>The Company reserves the right to suspend, reject, or terminate any approved strategy at any time if it determines the strategy poses a risk to the Company's systems, capital, or evaluation integrity;</li>
-      <li>The Participant remains solely responsible for all trading outcomes arising from any algorithmic strategy operating on their account, whether or not that strategy has been approved by the Company;</li>
-      <li>Submitting code that contains malicious logic, attempts to interfere with the Platform's infrastructure, or is designed to exploit evaluation parameters is a material breach of these Terms and may constitute a criminal offence under the Computer Misuse Act 1990.</li>
+      <li><strong>Connection.</strong> All trading must take place on IPFX Markets, either by hand or through the IPFX trading API. Third-party platforms (including MetaTrader 4, MetaTrader 5 and cTrader), Expert Advisors and any other way of connecting to the Platform programmatically are not permitted.</li>
+      <li><strong>Same rules.</strong> A bot is subject to every rule in these Terms and your programme's rules, exactly as manual trading is, including daily loss, drawdown, size, leverage, stop-loss and order-rate limits (no more than 5 new orders in any 10 seconds) and the minimum holding time for payouts. Orders that would break a rule are refused.</li>
+      <li><strong>No exploitation.</strong> A bot must not engage in any Prohibited Practice. In particular it must not exploit price delays, quote errors or feed latency, tick scalp, hedge across accounts, coordinate with other accounts, or use martingale or grid strategies. A bot must not overload or interfere with the Platform, for example by sending excessive requests.</li>
+      <li><strong>Your key.</strong> Your API key is personal and gives access to your own account's trading only. You must keep it secret and must not share, sell or lend it, or let another person's bot trade your account. You can replace or revoke your key at any time in your dashboard, and must do so straight away if you think someone else has it. Trades made with your key are treated as your trades.</li>
+      <li><strong>Responsibility.</strong> You are solely responsible for your bot and every trade it makes, including trades caused by errors, outages or bugs in your code or connection. The Company does not review, endorse or supervise bots and, subject to your statutory rights, is not liable for losses or rule breaches caused by your bot.</li>
+      <li><strong>Our rights.</strong> To protect the Platform and the integrity of evaluations, the Company may limit, suspend or revoke an API key at any time. Where a bot is involved in a Prohibited Practice, Section 12 applies.</li>
+      <li><strong>Strategy review (optional).</strong> You may send us your strategy through the Algo trading tool in IPFX Markets for feedback. Sending a strategy is optional and is not approval or advice.</li>
+      <li>Code or requests that contain malicious logic, attempt to interfere with the Platform's infrastructure, or are designed to exploit evaluation parameters are a material breach of these Terms and may constitute a criminal offence under the Computer Misuse Act 1990.</li>
     </ul>
 
     <h3>8.5 News Trading Restrictions</h3>

@@ -37,3 +37,16 @@ test('dashboard and Markets point traders to the key and the guide; no promise t
   assert.match(t, /href="\/api\.html"/);
   for (const s of [read('api.html'), d.slice(d.indexOf('botKeyCard') - 100, d.indexOf('botKeyCard') + 1500)]) assert.doesNotMatch(s, /\bE8\b/);
 });
+
+test('Terms 2.5: clause 8.4 allows bots through the IPFX API without prior approval; only 8.4 and the Platform definition changed', () => {
+  const v24 = read('legal/2026-12-01-v2.4/terms.html'), v25 = read('legal/2026-12-01-v2.5/terms.html');
+  assert.match(v25, /<h3>8\.4 Automated Trading<\/h3>/);
+  assert.match(v25, /No prior approval is needed\./);
+  assert.doesNotMatch(v25, /Submission and Approval Required/);
+  assert.doesNotMatch(v25, /\bE8\b/);
+  const strip = (s) => s.replace(/<h3>8\.4[\s\S]*?(?=<h3>8\.5)/, '').replace(/Version 2\.[45]/, '').replace(/, by hand or through the IPFX trading API under clause 8\.4\./, '.');
+  assert.equal(strip(v25), strip(v24), 'nothing else in the Terms changed');
+  const m = read('supabase/migrations/20261130233000_publish_terms_v25_bots.sql');
+  assert.match(m, /set v3_terms_version='2026-12-01-2\.5'/, 'new runs and restarts accept the current Terms');
+  assert.match(m, /set version='2026-12-01-2\.5' where kind='terms'/);
+});
