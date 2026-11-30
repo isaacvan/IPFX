@@ -3541,11 +3541,15 @@ if (body.action === "sweep") {
     authMethod = "bot";
     const tokenHash = await sha256Hex(bearer);
     const { data: tokenRow } = await db.from("api_token")
-      .select("person_id, expires_at, revoked_at")
+      .select("id, person_id, expires_at, revoked_at, last_used_at")
       .eq("token_hash_sha256", tokenHash)
       .maybeSingle();
     if (!tokenRow || tokenRow.revoked_at || (tokenRow.expires_at && new Date(tokenRow.expires_at) <= new Date())) {
       return err("Invalid or revoked API token", 401);
+    }
+    // Last-used time for the trader's dashboard, written at most once a minute per key (30 Nov 2026).
+    if (!tokenRow.last_used_at || Date.parse(tokenRow.last_used_at) < Date.now() - 60_000) {
+      await db.from("api_token").update({ last_used_at: new Date().toISOString() }).eq("id", tokenRow.id);
     }
     const { data: personRow } = await db.from("person")
       .select("auth_user_id").eq("id", tokenRow.person_id).maybeSingle();

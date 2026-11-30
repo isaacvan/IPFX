@@ -7395,7 +7395,7 @@ async function submitStrategy(){
     subs.push({name,lang,submitted:new Date().toISOString()});
     localStorage.setItem('ipfx_algo_subs',JSON.stringify(subs));
     status.className='algo-status ok';status.style.display='flex';
-    status.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0"><polyline points="20 6 9 17 4 12"/></svg> Strategy submitted for review. You\'ll be notified when approved.';
+    status.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0"><polyline points="20 6 9 17 4 12"/></svg> Strategy sent. We will email you with any feedback.';
     document.getElementById('algoCode').value='';
     document.getElementById('algoName').value='';
     renderAlgoHistory();
@@ -7497,7 +7497,7 @@ setChartEngine(chartEngine);
     <div class="algo-hd">
       <div>
         <div class="algo-title">Algo Trading Bot</div>
-        <div class="algo-sub">Paste your strategy code and submit it for review. Once approved, it will execute live on your IPFX account.</div>
+        <div class="algo-sub">Run your own bot on your account with a personal API key: create one on your <a href="/dashboard.html" style="color:#60a5fa">dashboard</a> and follow the <a href="/api.html" target="_blank" rel="noopener" style="color:#60a5fa">bot API guide</a>. Want a second opinion first? Send us your strategy below.</div>
       </div>
       <button class="setup-close" onclick="closeAlgoModal()">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -7535,7 +7535,7 @@ setChartEngine(chartEngine);
         <span class="algo-code-lang" id="algoCodeLang">Pine Script</span>
       </div>
       <div class="algo-note">
-        ⚠ All strategies are reviewed by the IPFX risk team before going live. Your code will be visible to IPFX administrators. Do not include API keys or personal credentials.
+        Your code will be visible to IPFX administrators. Never paste your bot API key or any password here.
       </div>
       <div class="algo-status" id="algoStatus"></div>
       <button class="algo-submit-btn" id="algoSubmitBtn" onclick="submitStrategy()">Submit Strategy</button>

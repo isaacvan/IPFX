@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading bot API | IPFX Capital</title>
+<meta name="description" content="Connect your own trading bot to your IPFX Capital account with a personal API key.">
+<link rel="canonical" href="https://ipfxcapital.com/api.html">
+<link rel="icon" href="/desktop/build/icon.png" sizes="any">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--fg:#fff;--muted:#a0a0a0;--line:#2a2a2c;--card:#111114;--cobalt:#2563eb;--radius:12px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.6}
+header{display:flex;align-items:center;gap:.6rem;padding:1rem 1.25rem;border-bottom:1px solid var(--line)}
+header a{color:var(--fg);text-decoration:none;font-weight:700}
+main{max-width:860px;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{font-size:clamp(1.6rem,4vw,2.2rem);margin-bottom:.5rem}
+h2{font-size:1.15rem;margin:2.2rem 0 .7rem}
+p,li{color:var(--muted)}
+p+p{margin-top:.6rem}
+b,strong{color:var(--fg)}
+a{color:#60a5fa}
+ol,ul{padding-left:1.25rem;display:grid;gap:.35rem}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow-x:auto;font-size:.8rem;color:#d4d4d8;margin:.7rem 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+p code,li code,td code{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:.05rem .35rem;font-size:.82em;color:var(--fg)}
+.table-wrap{overflow-x:auto;margin:.7rem 0}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th,td{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--fg);font-weight:600}
+td{color:var(--muted)}
+.note{border:1px solid var(--line);border-left:3px solid var(--cobalt);border-radius:8px;padding:.8rem 1rem;background:var(--card);margin:1rem 0}
+.lead{font-size:1.02rem}
+</style>
+</head>
+<body>
+<header><a href="/">IPFX Capital</a><span style="color:var(--muted)">/ Trading bot API</span></header>
+<main>
+  <h1>Trading bot API</h1>
+  <p class="lead">Run your own trading bot on your IPFX Capital account. Your bot trades through IPFX Markets with a personal API key, under exactly the same rules as trading by hand.</p>
+
+  <div class="note"><p><b>What a key can and cannot do.</b> It can read your account, get prices, and open, close and manage your own trades and pending orders. It can never request payouts, see identity documents or change account settings, and it only ever reaches your own account.</p></div>
+
+  <h2>1. Get your key</h2>
+  <ol>
+    <li>Sign in and open your <a href="/dashboard.html">dashboard</a>.</li>
+    <li>Under <b>Trading bot API key</b>, choose <b>Create key</b>.</li>
+    <li>Copy the key straight away. It is shown <b>once</b>: we store only a fingerprint of it, so nobody (including us) can show it again.</li>
+  </ol>
+  <p>Lost it, or think someone else has it? Choose <b>Replace key</b> (the old key stops working at once) or <b>Revoke</b>. The dashboard also shows when your key was last used.</p>
+
+  <h2>2. Send a request</h2>
+  <p>Every call is a <code>POST</code> with a JSON body to:</p>
+  <pre><code>https://agulweemteoeagscmppy.supabase.co/functions/v1/trading-engine</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Header</th><th>Value</th></tr>
+    <tr><td><code>X-IPFX-Bot-Token</code></td><td>Your key (starts with <code>ipfx_bot_</code>). Keep it secret.</td></tr>
+    <tr><td><code>Authorization</code></td><td><code>Bearer</code> followed by the public platform key below (the same for everyone, not a secret).</td></tr>
+    <tr><td><code>Content-Type</code></td><td><code>application/json</code></td></tr>
+  </table></div>
+  <p>Public platform key:</p>
+  <pre><code>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFndWx3ZWVtdGVvZWFnc2NtcHB5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU4MzU0ODIsImV4cCI6MjA4MTQxMTQ4Mn0.I70jN5DCuCn8OtISqvTRzuzGFaYd2pV8vviEED6gFlQ</code></pre>
+  <p><b>Which account?</b> Your bot trades your current challenge account, chosen by the server. Add <code>"account_mode": "demo"</code> to any request to use your practice account instead. We strongly recommend testing your bot there first.</p>
+
+  <h2>3. Actions</h2>
+  <div class="table-wrap"><table>
+    <tr><th>action</th><th>Fields</th><th>Does</th></tr>
+    <tr><td><code>state</code></td><td></td><td>Account, balance, equity, open trades and pending orders</td></tr>
+    <tr><td><code>price</code></td><td><code>symbol</code></td><td>Current bid and ask for one instrument</td></tr>
+    <tr><td><code>prices</code></td><td><code>symbols</code> (list)</td><td>Bid and ask for several instruments</td></tr>
+    <tr><td><code>open</code></td><td><code>symbol</code>, <code>side</code> (<code>buy</code>/<code>sell</code>), <code>volume</code>, <code>sl</code>?, <code>tp</code>?</td><td>Market order</td></tr>
+    <tr><td><code>close</code></td><td><code>trade_id</code></td><td>Close one position</td></tr>
+    <tr><td><code>close_all</code></td><td></td><td>Close every open position</td></tr>
+    <tr><td><code>modify</code></td><td><code>trade_id</code>, <code>sl</code>?, <code>tp</code>?</td><td>Move stop loss or take profit</td></tr>
+    <tr><td><code>partial_close</code></td><td><code>trade_id</code>, <code>volume</code></td><td>Close part of a position</td></tr>
+    <tr><td><code>set_trailing</code></td><td><code>trade_id</code>, <code>distance</code></td><td>Trailing stop</td></tr>
+    <tr><td><code>place_pending</code></td><td><code>symbol</code>, <code>side</code>, <code>order_type</code> (<code>limit</code>/<code>stop</code>), <code>volume</code>, <code>trigger_price</code>, <code>sl</code>?, <code>tp</code>?, <code>expires_at</code>?</td><td>Buy/sell limit or stop order</td></tr>
+    <tr><td><code>cancel_pending</code></td><td><code>order_id</code></td><td>Cancel a pending order</td></tr>
+  </table></div>
+  <p>Successful calls return <code>{"ok": true, ...}</code> with your up-to-date account state. Refused calls return <code>{"ok": false, "error": "..."}</code> with a plain-English reason, for example a rule the order would break. Status codes: <code>401</code> bad or revoked key, <code>403</code> action not allowed for bot keys, <code>400</code>/<code>409</code> order refused, <code>429</code> too fast or another request for your account is still running, <code>503</code> no live price (for example, the market is closed). Handle refusals in your bot rather than retrying in a loop.</p>
+
+  <h2>4. Example (Python)</h2>
+<pre><code>import requests
+
+URL = "https://agulweemteoeagscmppy.supabase.co/functions/v1/trading-engine"
+PUBLIC_KEY = "eyJhbGciOi...gFlQ"          # the public platform key above
+BOT_KEY = "ipfx_bot_..."                  # your own key from the dashboard
+
+def ipfx(action, **fields):
+    r = requests.post(URL, timeout=30, json={"action": action, "account_mode": "demo", **fields},
+                      headers={"Authorization": "Bearer " + PUBLIC_KEY, "X-IPFX-Bot-Token": BOT_KEY})
+    data = r.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"{r.status_code}: {data.get('error')}")
+    return data
+
+state = ipfx("state")
+print(state["account"]["balance"])
+
+trade = ipfx("open", symbol="EURUSD", side="buy", volume=0.01, sl=1.0950, tp=1.1100)
+ipfx("place_pending", symbol="EURUSD", side="sell", order_type="limit", volume=0.01, trigger_price=1.1200)</code></pre>
+  <p>Remove <code>"account_mode": "demo"</code> when you are ready to trade your challenge account.</p>
+
+  <h2>5. Rules for bots</h2>
+  <ul>
+    <li>Your bot follows exactly the same rules as you: daily loss, drawdown, size, leverage and stop-loss rules for your stage. The engine checks every order and refuses anything that would break them.</li>
+    <li>No more than <b>5 new orders</b> (market or pending) in any 10 seconds. Faster orders are refused.</li>
+    <li>Not allowed: exploiting price delays or feed errors, tick scalping, hedging across accounts, or martingale and grid strategies (section 8 of the <a href="/terms.html">Terms</a>).</li>
+    <li>Trades closed within 1 minute do not count toward payouts.</li>
+    <li>You are responsible for everything your bot does. Watch it, and revoke the key if anything looks wrong.</li>
+    <li>Never share your key or put it in public code. We will never ask you for it.</li>
+  </ul>
+
+  <p style="margin-top:2rem">Questions? Email <a href="mailto:enquiries@ipfxcapital.com">enquiries@ipfxcapital.com</a>.</p>
+</main>
+</body>
+</html>

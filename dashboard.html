@@ -730,6 +730,16 @@ tr:hover td{background:rgba(255,255,255,.015);}
 // payouts, KYC, or account settings.</pre>
         </details>
       </div>
+      <!-- Trading bot API key (self-service, 30 Nov 2026) -->
+      <div id="botKeyCard" style="display:none;border:1px solid var(--line);border-radius:12px;padding:.9rem 1.1rem;margin-bottom:1rem;align-items:center;gap:.9rem;flex-wrap:wrap;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--cobalt)" stroke-width="2" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1.2"/><circle cx="15" cy="14" r="1.2"/></svg>
+        <div style="flex:1;min-width:200px;">
+          <div style="font-weight:700;font-size:.88rem;">Trading bot API key</div>
+          <div id="botKeyStatus" style="font-size:.76rem;color:var(--muted);margin-top:.15rem;">Let your own bot trade your account. <a href="/api.html" style="color:var(--cobalt);">How it works</a></div>
+        </div>
+        <button class="promo-btn" id="botKeyCreateBtn" onclick="createBotKey()" style="white-space:nowrap;">Create key</button>
+        <button class="promo-btn" id="botKeyRevokeBtn" onclick="revokeBotKey()" style="display:none;white-space:nowrap;background:transparent;border:1px solid var(--line);color:var(--fg);">Revoke</button>
+      </div>
       <div class="promo-banner">
         <div class="promo-left"><div class="promo-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div><div><div class="promo-title">Ready to scale your capital?</div><div class="promo-sub">Apply for the <b>Application Challenge</b> — no evaluation, funded from day one, up to $250K. Consistent traders scale to $500K.</div></div></div>
         <a href="/personalised-challenge.html" class="promo-btn">Apply Now →</a>
@@ -1298,6 +1308,7 @@ async function initDashboard(){
   loadInfinityPanel();
 
   loadBotKeyBanner();
+  loadBotKeyCard();
 }
 
 // ── Bot API key one-time reveal ──
@@ -1326,6 +1337,41 @@ async function dismissBotKey(){
     await sb.from('api_token_pending_reveal').delete().eq('id',_pendingRevealId);
   }
   document.getElementById('botKeyBanner').style.display='none';
+}
+
+// ── Trading bot API key: create, replace, revoke (30 Nov 2026) ──
+// The key is shown once, in the banner above; only its hash is stored, so nobody (including us) can read it later.
+function botWhen(t){if(!t)return'never';const d=new Date(t);return d.toLocaleDateString(undefined,{day:'numeric',month:'short'})+' '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});}
+async function loadBotKeyCard(){
+  const card=document.getElementById('botKeyCard');if(!card)return;
+  const{data,error}=await sb.rpc('fn_my_bot_key_status');
+  if(error)return;
+  card.style.display='flex';
+  const st=document.getElementById('botKeyStatus'),cb=document.getElementById('botKeyCreateBtn'),rb=document.getElementById('botKeyRevokeBtn');
+  if(data&&data.active){
+    st.innerHTML='Active key ending <b>'+esc(data.fingerprint)+'</b> · created '+botWhen(data.created_at)+' · last used '+botWhen(data.last_used_at)+' · <a href="/api.html" style="color:var(--cobalt);">How it works</a>';
+    cb.textContent='Replace key';rb.style.display='';
+  }else{
+    st.innerHTML='Let your own bot trade your account. Trading only: it can never request payouts or change settings. <a href="/api.html" style="color:var(--cobalt);">How it works</a>';
+    cb.textContent='Create key';rb.style.display='none';
+  }
+}
+async function createBotKey(){
+  const replacing=document.getElementById('botKeyCreateBtn').textContent==='Replace key';
+  if(replacing&&!confirm('Create a new key? Your current key stops working straight away.'))return;
+  const{data,error}=await sb.rpc('fn_my_bot_key_create');
+  if(error){alert(/TRY_AGAIN/.test(error.message)?'You just created a key. Please wait a minute and try again.':'The key could not be created. Please try again.');return;}
+  _pendingRevealId=null;
+  document.getElementById('botKeyValue').textContent=data.key;
+  const banner=document.getElementById('botKeyBanner');banner.style.display='block';banner.scrollIntoView({behavior:'smooth',block:'center'});
+  loadBotKeyCard();
+}
+async function revokeBotKey(){
+  if(!confirm('Revoke your bot key? Any bot using it stops trading straight away.'))return;
+  const{error}=await sb.rpc('fn_my_bot_key_revoke');
+  if(error){alert('The key could not be revoked. Please try again.');return;}
+  document.getElementById('botKeyBanner').style.display='none';
+  loadBotKeyCard();
 }
 
 function renderClaims(list){
