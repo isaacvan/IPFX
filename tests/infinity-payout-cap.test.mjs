@@ -38,7 +38,7 @@ test('chatbot answers state 8% via the preset placeholder and the $700 cap', () 
   assert.doesNotMatch(read('supabase/seed/support_kb.json'), /reaching \*\*5% closed profit\*\*/);
 });
 
-// Infinity v3 (runs from 1 December 2026): Stage 2 and Stage 3 targets are both 6%; the $700 maximum is unchanged.
+// Infinity v3 (runs from 30 November 2026): Stage 2 and Stage 3 targets are both 6%; the $700 maximum is unchanged.
 // The Terms keep the v1 clauses (7% / 8%) for runs started before 1 November 2026.
 test('public pages show the Infinity v3 targets (Stage 2 and 3 at 6%) and the $700 maximum; the Terms keep the v1 clauses', () => {
   const inf = read('infinity.html'), idx = read('index.html'), terms = read('terms.html'), dash = read('dashboard.html');
@@ -118,7 +118,7 @@ test('Stage 2 rule set B stays in the migration and Terms for v1 runs; pages and
   const terms = read('terms.html');
   assert.match(terms, /must exceed 0\.05% of the starting balance \(\$2\.50 in Stage 2\)/);
   assert.match(terms, /best trading day may not exceed 35% of total positive daily profit\.<\/li>\n\s*<li><strong>Maximum Risk per Trade:<\/strong> 0\.35% of starting balance \(\$17\.50\)/);
-  // Pages and chatbot now state Infinity v3 Stage 2 (runs from 1 December 2026); the Terms above keep rule set B for v1 runs.
+  // Pages and chatbot now state Infinity v3 Stage 2 (runs from 30 November 2026); the Terms above keep rule set B for v1 runs.
   assert.match(read('infinity.html'), /Reach 6% with at least <strong>40 counted trades<\/strong>[\s\S]{0,260}no single day over 40% of your profit/);
   assert.match(read('start-challenge.html'), /<td>Best day \/ top 3 wins \(max share of profit\)<\/td><td>None<\/td><td>40% \/ 50%<\/td><td>35% \/ 40%<\/td>/);
   assert.match(read('start-challenge.html'), /<td>Consistency score \(per trading day\)<\/td><td>None<\/td><td>1\.5 this stage and 1\.5 lifetime<\/td><td>1\.5 this stage and 3\.0 lifetime<\/td>/);

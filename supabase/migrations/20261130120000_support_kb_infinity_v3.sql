@@ -1,4 +1,4 @@
--- Support chatbot: Infinity v3 answers (runs started or restarted from 1 December 2026).
+-- Support chatbot: Infinity v3 answers (runs started or restarted from 30 November 2026).
 -- Stage answers now describe v3 with fixed text (the old {{p:infinity_s*}} placeholders read the v1 presets), with a
 -- short note for v1 and v2 runs. Stage 4 matches the public Infinity page. An answer the owner edited is never overwritten.
 begin;
@@ -8,7 +8,7 @@ create temporary table kb_v3 (id text primary key, topic text, title text, keywo
 insert into kb_v3 values
 ($q$infinity-v3-rules$q$, $q$infinity$q$, $q$What are the Infinity v3 rules?$q$,
  array[$q$infinity v3$q$, $q$v3$q$, $q$new rules$q$, $q$new infinity rules$q$, $q$december rules$q$, $q$infinity rules$q$, $q$what changed$q$, $q$rules$q$, $q$50k$q$, $q$$50k$q$, $q$50000$q$, $q$50,000$q$],
- $q$**Infinity v3** applies to every run started or restarted from **1 December 2026**.
+ $q$**Infinity v3** applies to every run started or restarted from **30 November 2026**.
 
 | | Stage 1 | Stage 2 | Stage 3 | Stage 4 |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ insert into kb_v3 values
 - No minimum trades, days or score
 - One free attempt per calendar month
 
-Runs started before 1 December 2026 keep their own rules (Infinity v1 or v2). Ask "Which rules apply to my run?"$q$,
+Runs started before 30 November 2026 keep their own rules (Infinity v1 or v2). Ask "Which rules apply to my run?"$q$,
  array[$q$What are the Infinity v3 rules?$q$, $q$Infinity Stage 2 rules$q$]),
 
 ($q$infinity-profit-cap$q$, $q$infinity$q$, $q$How much profit counts per day in Stage 1?$q$,
@@ -64,7 +64,7 @@ Stages 2 and 3 have no daily profit limit; instead, no single day may be more th
 
 The Stage 2 share is shown as held after you pass. It cannot be withdrawn before full Stage 3 completion, and the minimum withdrawal is $500.
 
-Runs started before 1 December 2026 keep their own rules (Infinity v1 or v2).$q$,
+Runs started before 30 November 2026 keep their own rules (Infinity v1 or v2).$q$,
  array[$q$How do Infinity payouts work?$q$, $q$What is a counted trade and the consistency score?$q$]),
 
 ($q$infinity-stage3$q$, $q$infinity$q$, $q$Infinity Stage 3 rules$q$,
@@ -79,7 +79,7 @@ Runs started before 1 December 2026 keep their own rules (Infinity v1 or v2).$q$
 
 After full Stage 3 completion, eligible Stage 2 and Stage 3 shares combine for one payout request: 85% of that profit, at least $500 and at most $700, after identity and review checks. Stage 4 allocation is reviewed separately.
 
-Runs started before 1 December 2026 keep their own rules (Infinity v1 or v2).$q$,
+Runs started before 30 November 2026 keep their own rules (Infinity v1 or v2).$q$,
  array[$q$What is the quant review?$q$, $q$How do Infinity payouts work?$q$]),
 
 ($q$infinity-stage4$q$, $q$infinity$q$, $q$Infinity Stage 4 (professional review)$q$,
@@ -96,7 +96,7 @@ We make the final decision on size and terms, and no amount is guaranteed. Compl
 
 ($q$infinity-overview$q$, $q$infinity$q$, $q$Tell me about the Infinity Challenge$q$,
  array[$q$infinity$q$, $q$infinity challenge$q$, $q$free challenge$q$, $q$4 stages$q$, $q$four stages$q$, $q$stages$q$, $q$free account$q$, $q$start free$q$, $q$how does the infinity challenge work$q$, $q$how does infinity work$q$, $q$infinity explained$q$, $q$how many stages$q$, $q$how many stages are there$q$, $q$number of stages$q$],
- $q$The **[Infinity Challenge](/infinity.html)** is our free four-stage pathway. From 1 December 2026 (Infinity v3):
+ $q$The **[Infinity Challenge](/infinity.html)** is our free four-stage pathway. From 30 November 2026 (Infinity v3):
 
 1. **Stage 1 — $50,000 evaluation, free:** reach 8% inside the loss limits, counting up to 2% profit a day. No stop loss or per-trade risk limit needed.
 2. **Stage 2 — $5,000:** 6% target with 40 counted trades over 10 trading days and a consistency score of 1.5. 85% provisional profit share, held.
@@ -112,7 +112,7 @@ One free Stage 1 attempt per calendar month. Like every challenge it needs an ap
 
 - **Started before 1 November 2026:** Infinity v1, until it ends (a breach) or you restart.
 - **Started or restarted in November 2026:** Infinity v2 (see the [Infinity v2 rules page](/infinity-v2.html)).
-- **Started or restarted from 1 December 2026:** Infinity v3 (the [Infinity page](/infinity.html)).
+- **Started or restarted from 30 November 2026:** Infinity v3 (the [Infinity page](/infinity.html)).
 - **Moving to v3:** a run cannot be switched to v3. Use your monthly Stage 1 attempt with **Restart Challenge** on IPFX Markets to start a fresh v3 run. A v1 run can still be switched to v2 when it has no open positions or pending orders.
 
 The badge next to the CHALLENGE/DEMO toggle on IPFX Markets shows which version your account is on.$q$,
@@ -126,12 +126,12 @@ The badge next to the CHALLENGE/DEMO toggle on IPFX Markets shows which version 
 2. Close any open positions and cancel pending orders first.
 3. Read the requirements, tick the agreement box and click **Agree and restart**.
 
-From 1 December 2026 a restart starts a new **$50,000 Stage 1 account on Infinity v3**. Your current run ends and its progress does not carry over; your records and any payouts already due are kept.$q$,
+From 30 November 2026 a restart starts a new **$50,000 Stage 1 account on Infinity v3**. Your current run ends and its progress does not carry over; your records and any payouts already due are kept.$q$,
  array[$q$What are the Infinity v3 rules?$q$]),
 
 ($q$infinity-v2-rules$q$, $q$infinity$q$, $q$What are the Infinity v2 rules (runs started in November 2026)?$q$,
  array[$q$infinity v2$q$, $q$v2$q$, $q$november rules$q$, $q$v2 rules$q$, $q$no minimum days$q$],
- $q$**Infinity v2** applies to runs started or restarted from **1 to 30 November 2026**, until they end or restart. New runs from 1 December 2026 are Infinity v3.
+ $q$**Infinity v2** applies to runs started or restarted from **1 November to 30 November 2026 (17:00 UTC)**, until they end or restart. New runs from 30 November 2026 are Infinity v3.
 
 | | Stage 1 | Stage 2 | Stage 3 | Stage 4 |
 |---|---|---|---|---|

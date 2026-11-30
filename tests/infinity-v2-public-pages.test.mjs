@@ -46,7 +46,7 @@ test('the published document row matches the page served as /legal/2026-10-31-v2
   const golive = read('supabase/migrations/20261130200000_publish_terms_v24_enable_infinity_v3.sql');
   assert.ok(golive.includes(sha24), 'Terms 2.4 hash recorded in the go-live migration');
   assert.match(golive, /set version='2026-12-01-2\.4' where kind='terms'/);
-  assert.match(golive, /v3_cutover_at='2026-12-01T00:00:00Z'/);
+  assert.match(golive, /v3_cutover_at='2026-11-30T17:00:00Z'/);
   assert.match(read('assets/js/checkout-flow.js'), /terms_version: '2026-12-01-2\.4'/);
   assert.match(read('start-challenge.html'), /\/legal\/2026-12-01-v2\.4\/terms\.html/);
   assert.doesNotMatch(read('start-challenge.html'), /2026-10-16-v2\.2|2026-10-31-v2\.3/);
@@ -61,9 +61,9 @@ test('Infinity page, homepage and application page all state the Infinity v3 req
     assert.match(html, /No stop loss or per-trade risk limit (needed|required)/, name);
     assert.doesNotMatch(html, /20 counted trades|consistency score of 1\.0|30 independent sessions|60 independent sessions|1\.40% daily profit cap|40%\+ profitable days/, name + ' has no v1 or v2 requirements');
   }
-  assert.match(infinity, /Infinity v3: the rules below apply to every run started or restarted from 1 December 2026/);
+  assert.match(infinity, /Infinity v3: the rules below apply to every run started or restarted from 30 November 2026/);
   assert.match(infinity, /Every trader gets one free Stage 1 attempt each calendar month/);
-  assert.match(infinity, /I started before 1 December 2026\. Which rules apply to me\?/);
+  assert.match(infinity, /I started before 30 November 2026\. Which rules apply to me\?/);
   assert.match(infinity, /href="\/infinity-v2\.html"/, 'November runs can still find the v2 rules');
   assert.match(infinity, /id="infinityStage4Card"[\s\S]*\$25K is only the default account we can open automatically/, 'Stage 4 text unchanged');
   assert.doesNotMatch(infinity, /\.phase-card:nth-child/, 'stage styles follow the card ids, not their position');
