@@ -10,7 +10,7 @@ import { emailShell, render } from "../_shared/lifecycle-email.ts";
 import { pickProvider, sendEmail } from "../_shared/mail-provider.mjs";
 import { blockedBySuppression, isMarketing, normEmail, unsubscribeLinks } from "../_shared/email-suppression.mjs";
 
-const TEMPLATES = ["infinity_v2_launch", "infinity_comeback", "infinity_monthly_restart_v2", "infinity_approved_v2", "infinity_approved", "infinity_monthly_restart", "infinity_breach_notice", "infinity_account_reinstated", "infinity_stop_rule_restart", "infinity_account_unlocked_fault", "ipfx_mobile_coming", "data_erasure_confirmation", "ipfx_phone_early_access"];
+const TEMPLATES = ["infinity_v2_launch", "infinity_comeback", "infinity_monthly_restart_v2", "infinity_approved_v2", "infinity_approved", "infinity_monthly_restart", "infinity_breach_notice", "infinity_account_reinstated", "infinity_stop_rule_restart", "infinity_account_unlocked_fault", "ipfx_mobile_coming", "data_erasure_confirmation", "ipfx_phone_early_access", "infinity_v3_launch"];
 // Emails that only make sense while the trader has an active Infinity account.
 const NEEDS_ACTIVE = ["infinity_approved_v2", "infinity_monthly_restart_v2", "infinity_approved", "infinity_monthly_restart", "infinity_account_reinstated", "infinity_account_unlocked_fault"];
 
@@ -125,8 +125,19 @@ Deno.serve(async (req) => {
           skipped++;continue;
         }
       }
+      if (row.template_key === "infinity_v3_launch") {
+        // Full-page launch email (Infinity v3, Dec 2026): first name in the subject, a start/restart button per audience, and https links.
+        vars.first_name = name.trim().split(/\s+/)[0];
+        const valid = ["primary_url", "rules_page_url", "terms_url", "unsubscribe_link"].every(k => {
+          try { return new URL(String(vars[k] ?? "")).protocol === "https:"; } catch { return false; }
+        }) && String(vars.primary_label ?? "").trim().length > 0;
+        if (!valid) {
+          await db.from("email_events").update({status:"skipped",error_message:"Launch email needs a button label and https button, rules, terms and unsubscribe links"}).eq("id",row.id);
+          skipped++;continue;
+        }
+      }
       const subject = render(tmpl.subject, vars);
-      const html = row.template_key === "infinity_v2_launch" || row.template_key === "infinity_comeback" ? render(tmpl.body_html,vars,true) : emailShell(subject, tmpl.preheader, render(tmpl.body_html, vars, true));
+      const html = row.template_key === "infinity_v2_launch" || row.template_key === "infinity_comeback" || row.template_key === "infinity_v3_launch" ? render(tmpl.body_html,vars,true) : emailShell(subject, tmpl.preheader, render(tmpl.body_html, vars, true));
       const text = render(tmpl.body_text, vars);
       const result = await sendEmail({
         from: env.EMAIL_FROM ?? "IPFX Capital <enquiries@ipfxcapital.com>",
