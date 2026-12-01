@@ -6,14 +6,16 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const terms = read('terms.html'), v23 = read('legal/2026-10-31-v2.3/terms.html'), v24 = read('legal/2026-12-01-v2.4/terms.html'), v25 = read('legal/2026-12-01-v2.5/terms.html');
+const terms = read('terms.html'), v23 = read('legal/2026-10-31-v2.3/terms.html'), v24 = read('legal/2026-12-01-v2.4/terms.html'), v25 = read('legal/2026-12-01-v2.5/terms.html'), v26 = read('legal/2026-12-01-v2.6/terms.html');
 const infinity = read('infinity.html'), index = read('index.html'), start = read('start-challenge.html');
 const kb = JSON.parse(read('supabase/seed/support_kb.json')).kb;
 const rules = JSON.parse(read('assets/js/infinity-v2-preview.json'));
 
 test('terms.html is Terms 2.4: Infinity v3 in clause 4.6B, v2 in 4.6A, v1 clauses kept for runs started before 1 November', () => {
-  assert.equal(terms, v25);
-  assert.match(terms, /<span>Version 2\.5<\/span>/);
+  assert.equal(terms, v26);
+  assert.match(terms, /<span>Version 2\.6<\/span>/);
+  assert.match(terms, /Stage 1 winning day:<\/strong> a UTC calendar day/);
+  assert.match(terms, /<td>5 winning days of at least 0\.5% \(US\$250\) each, for runs started from 1 December 2026 11:00 UTC; none for earlier runs<\/td>/);
   assert.match(terms, /<h3>4\.6B Infinity v3 /);
   for (const n of ['4.6B.1', '4.6B.2', '4.6B.3', '4.6B.4', '4.6B.5', '4.6B.6']) assert.match(terms, new RegExp('<h3>' + n.replace(/\./g, '\\.') + ' '));
   assert.match(terms, /<td>Simulated capital<\/td><td>US\$50,000<\/td><td>US\$5,000<\/td><td>US\$10,000<\/td><td>US\$25,000<\/td>/);
@@ -47,8 +49,8 @@ test('the published document row matches the page served as /legal/2026-10-31-v2
   assert.ok(golive.includes(sha24), 'Terms 2.4 hash recorded in the go-live migration');
   assert.match(golive, /set version='2026-12-01-2\.4' where kind='terms'/);
   assert.match(golive, /v3_cutover_at='2026-11-30T17:00:00Z'/);
-  assert.match(read('assets/js/checkout-flow.js'), /terms_version: '2026-12-01-2\.5'/);
-  assert.match(read('start-challenge.html'), /\/legal\/2026-12-01-v2\.5\/terms\.html/);
+  assert.match(read('assets/js/checkout-flow.js'), /terms_version: '2026-12-01-2\.6'/);
+  assert.match(read('start-challenge.html'), /\/legal\/2026-12-01-v2\.6\/terms\.html/);
   assert.doesNotMatch(read('start-challenge.html'), /2026-10-16-v2\.2|2026-10-31-v2\.3/);
 });
 
@@ -100,11 +102,11 @@ test('monthly restart notice: only traders on older rules with a restart left, d
 
 test('sign-up / pre-register form records the current published Terms and Privacy versions and links the live pages', () => {
   const signup = read('signup.html');
-  assert.match(signup, /terms_version: '2026-12-01-2\.5'/);
+  assert.match(signup, /terms_version: '2026-12-01-2\.6'/);
   assert.match(signup, /privacy_version: '2026-10-09-1\.3'/);
   assert.doesNotMatch(signup, /terms_version: '1\.1'/);
   assert.match(signup, /agree to the <a href="\/terms\.html"[^>]*>Terms &amp; Conditions<\/a> and <a href="\/privacy\.html"/);
-  assert.equal(read('terms.html'), v25, 'the page the form links to is Terms 2.5');
+  assert.equal(read('terms.html'), v26, 'the page the form links to is Terms 2.6');
 });
 
 test('IPFX Markets v2 view: how-it-works guide, limit meters, first-time prompt, all driven by the account rules', () => {
