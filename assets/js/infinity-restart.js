@@ -172,7 +172,7 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
     const s1=ss['1'];
     const table='<tr><td>Account</td>'+cells((s,i)=>money(s.starting_balance)+(i===4?' default':''))+'</tr>'+
       '<tr><td>Profit target</td>'+cells(s=>s.target_pct?s.target_pct+'%':'—')+'</tr>'+
-      '<tr><td>Counted trades / days</td>'+cells(s=>s.min_counted_trades?s.min_counted_trades+' / '+s.min_trading_days+' days':'—')+'</tr>'+
+      '<tr><td>Counted trades / days</td>'+cells(s=>s.min_counted_trades?s.min_counted_trades+' / '+s.min_trading_days+' days':s.min_trading_days?s.min_trading_days+' winning days':'—')+'</tr>'+
       '<tr><td>Consistency score</td>'+cells(s=>[s.stage_score==null?'':s.stage_score+' this stage',s.lifetime_score==null?'':s.lifetime_score+' lifetime'].filter(Boolean).join('; ')||'—')+'</tr>'+
       '<tr><td>Daily loss / max DD</td>'+cells(s=>s.daily_loss_pct+'% / '+s.max_drawdown_pct+'%'+(s.drawdown_mode==='static'?' fixed':''))+'</tr>'+
       '<tr><td>Stop loss · risk</td>'+cells(s=>s.stop_required===false?'Not needed · no limit':'Required · '+s.risk_pct+'%')+'</tr>';
@@ -184,7 +184,8 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
         </table>
         <div class="rs-sub">Key rules</div>
         <ul class="rs-rules">
-          <li>Stage 1 is one step: reach ${s1.target_pct}% with no stop loss or risk limit needed. Only ${s1.daily_profit_cap_pct}% of profit a day counts toward the target.</li>
+          <li>Stage 1 is one step: reach ${s1.target_pct}% with no stop loss or risk limit needed. Only ${s1.daily_profit_cap_pct}% of profit a day counts toward the target.</li>${s1.min_trading_days?`
+          <li>Stage 1 also needs at least ${s1.min_trading_days} winning days: UTC days with at least ${s1.min_day_profit_pct}% closed profit each.</li>`:''}
           <li>Stage 1 size limits: ${s1.max_lots_per_order} lots per order (${s1.max_lots_per_order_symbols?.XAUUSD||20} on gold), ${s1.max_open_and_pending} open positions and pending orders.</li>
           <li>Stages 2 and 3: stop loss on every trade, ${ss['2'].risk_pct}% risk, at least ${ss['2'].min_trading_days} and ${ss['3'].min_trading_days} trading days, a score worked out per trading day, and no lucky single day or handful of wins.</li>
           <li>Stages 2 and 3: pauses after losses and stop-outs, and no trading ${ss['2'].news_blackout_minutes} minutes either side of high-impact news.</li>

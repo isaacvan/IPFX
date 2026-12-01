@@ -102,7 +102,8 @@
    const capUsd=r.daily_profit_cap_pct!=null?of(r.daily_profit_cap_pct):null,days=r.daily_profit_cap_pct?Math.ceil(Number(r.target_pct)/Number(r.daily_profit_cap_pct)):null;
    const lots=r.max_lots_per_order,gold=r.max_lots_per_order_symbols?.XAUUSD,lev=r.leverage||{};
    return '<div class="rs-sub">The goal</div><ul class="rs-rules">'+
-    li('Stage 1 is <b>one step</b>: reach the target without breaking a loss limit, then close every trade. No minimum trades, days or score.')+
+    li(r.min_trading_days?'Stage 1 is <b>one step</b>: reach the target over at least <b>'+r.min_trading_days+' winning days</b> without breaking a loss limit, then close every trade. No minimum trades or score.':'Stage 1 is <b>one step</b>: reach the target without breaking a loss limit, then close every trade. No minimum trades, days or score.')+
+    (r.min_trading_days?li('A <b>winning day</b> is a UTC day (by closing time) with at least <b>'+of(r.min_day_profit_pct||0)+'</b> ('+pc(r.min_day_profit_pct||0)+') closed profit. You need <b>'+r.min_trading_days+'</b> of them.'):'')+
     li('Profit target <b>'+pc(r.target_pct)+' ('+of(r.target_pct)+')</b> of closed profit.')+
     (capUsd?li('Only <b>'+capUsd+' of profit per day</b> (00:00 to 00:00 UTC, by closing time) counts toward the target, so passing takes at least <b>'+days+' winning days</b>. Losing days count in full.'):'')+'</ul>'+
     '<div class="rs-sub" style="margin-top:12px">How you trade</div><ul class="rs-rules">'+
@@ -146,7 +147,7 @@
   const title=$('ch-title');if(!title)return false;
   title.textContent=verName(a)+' · Stage '+a.stage;
   const st=Number(a.stage);
-  $('ch-sub').textContent=!v3(a)?'Pass on your results. No minimum days, sessions or waiting period.':st===1?'One step: reach the target inside the loss limits. No minimum trades, days or score.':st<=3?'Pass on steady results over at least '+(r.min_trading_days||0)+' trading days.':'Your Stage 4 account.';
+  $('ch-sub').textContent=!v3(a)?'Pass on your results. No minimum days, sessions or waiting period.':st===1?(r.min_trading_days?'One step: reach the target over at least '+r.min_trading_days+' winning days, inside the loss limits.':'One step: reach the target inside the loss limits. No minimum trades, days or score.'):st<=3?'Pass on steady results over at least '+(r.min_trading_days||0)+' trading days.':'Your Stage 4 account.';
   let ov=$('iv2Overall');if(!ov){ov=document.createElement('div');ov.id='iv2Overall';$('ch-sub').insertAdjacentElement('afterend',ov);}
   ov.hidden=false;ov.innerHTML=(v3(a)&&needed(r)==null?'':overallHtml(p,a))+'<button type="button" id="iv2GuideBtn" class="iv2-guide">How '+verName(a)+' works →</button>';
   const gb=$('iv2GuideBtn');if(gb)gb.onclick=openGuide;try{if(typeof renderStageChecklist==='function')renderStageChecklist();}catch(_){}
@@ -157,7 +158,7 @@
   if(p.scoring_pending)lines.push([false,"Updating the score; advancement waits for the next scoring check."]);
   if(r.target_pct)lines.push([p.counted_profit>=p.target,'Counted profit $'+fmt(p.counted_profit)+' / $'+fmt(p.target)+(r.daily_profit_cap_pct!=null?' (up to $'+fmt(Number(a.starting_balance)*r.daily_profit_cap_pct/100,0)+' a day counts)':'')]);
   if(r.min_counted_trades)lines.push([p.n>=r.min_counted_trades,p.n+' / '+r.min_counted_trades+' counted trades this stage']);
-  if(r.min_trading_days)lines.push([p.days>=r.min_trading_days,(p.days||0)+' / '+r.min_trading_days+' trading days']);
+  if(r.min_trading_days)lines.push([p.days>=r.min_trading_days,(p.days||0)+' / '+r.min_trading_days+(st===1&&r.min_day_profit_pct?' winning days (at least $'+fmt(Number(a.starting_balance)*r.min_day_profit_pct/100,0)+' closed profit each)':' trading days')]);
   if(r.stage_score!=null)lines.push([p.score>=r.stage_score,'Stage score'+(v3(a)?' (per trading day) ':' ')+fmt(p.score,3)+' / '+r.stage_score]);
   if(r.lifetime_score!=null)lines.push([p.lifetime_score>=r.lifetime_score,'Lifetime score '+fmt(p.lifetime_score,3)+' / '+r.lifetime_score]);
   if(r.combined_score!=null)lines.push([p.combined_score>=r.combined_score,'Combined score '+fmt(p.combined_score,3)+' / '+r.combined_score]);

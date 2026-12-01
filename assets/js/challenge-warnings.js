@@ -103,7 +103,8 @@
       add3('server',Q3.eligible===true?'Server progression checks verified':'Server progression checks still pending',Q3.eligible===true);
       if(stage3===1){
         const cap=number(R3.daily_profit_cap_pct)>0?start3*number(R3.daily_profit_cap_pct)/100:null;
-        read3.push(`To pass: make ${money(target3)} profit, then close every trade. No minimum trades, days or score.`);
+        const minDays3=number(R3.min_trading_days)||0;
+        read3.push(minDays3?`To pass: make ${money(target3)} profit over at least ${minDays3} winning days (each a UTC day with at least ${money(start3*number(R3.min_day_profit_pct)/100)} closed profit), then close every trade. No minimum trades or score.`:`To pass: make ${money(target3)} profit, then close every trade. No minimum trades, days or score.`);
         if(cap)read3.push(`Only ${money(cap)} of profit per day (00:00 to 00:00 UTC, by closing time) counts toward the target, so passing takes at least ${Math.ceil(number(R3.target_pct)/number(R3.daily_profit_cap_pct))} winning days. Losing days count in full.`);
         read3.push(`No stop loss is needed and there is no per-trade risk limit. At most ${R3.max_lots_per_order||50} lots per order${R3.max_lots_per_order_symbols&&R3.max_lots_per_order_symbols.XAUUSD?' ('+R3.max_lots_per_order_symbols.XAUUSD+' on gold)':''} and ${R3.max_open_and_pending||100} open positions and pending orders together. Leverage limits your margin.`);
         read3.push(`The run ends if you lose ${money(dl3)} in one day (from your closed balance at 00:00 UTC) or your equity falls below ${money(start3-dd3)}, a fixed floor. Open trades count. You can start one new Stage 1 each month.`);

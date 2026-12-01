@@ -97,7 +97,7 @@ test('monthly restart notice: only traders on older rules with a restart left, d
   assert.match(js, /left > 0 && !noteDismissed\(\)/);
   assert.match(js, /Keep my run/); assert.match(js, /Restart on v2/); assert.match(js, /'Restart on ' \+ \(isV3\(\) \? 'v3' : 'v2'\)/);
   assert.match(js, /else \{ note\.hidden = true; open\(\); \}/, 'restart goes through the two-step agree dialog, never directly');
-  assert.match(read('trading.html'), /infinity-restart\.js\?v=20261129a/);
+  assert.match(read('trading.html'), /infinity-restart\.js\?v=20261201a/);
 });
 
 test('sign-up / pre-register form records the current published Terms and Privacy versions and links the live pages', () => {
@@ -116,8 +116,8 @@ test('IPFX Markets v2 view: how-it-works guide, limit meters, first-time prompt,
   for (const k of ['stop_deadline_seconds', 'stop_spread_multiple', 'sl_strikes_max', 'total_risk_multiple', 'min_hold_seconds', 'stop_pause_seconds', 'group_gap_minutes', 'daily_loss_pct', 'max_drawdown_pct', 'risk_pct', 'target_pct', 'min_counted_trades', 'best_day_share'])
     assert.ok(ui.includes(k), 'guide reads ' + k + ' from the saved rules');
     assert.match(ui, /#iv2Overall\[hidden\]\{display:none\}/, 'the score chip really hides on v1 and demo accounts');
-  assert.match(read('trading.html'), /infinity-v2-ui\.js\?v=20261129a/);
-  const w=read('assets/js/challenge-warnings.js');assert.match(w,/rules_version==='infinity_v2'/);assert.match(w,/stage-read-iv2:/);assert.match(read('trading.html'), /challenge-warnings\.js\?v=20261129a/);
+  assert.match(read('trading.html'), /infinity-v2-ui\.js\?v=20261201a/);
+  const w=read('assets/js/challenge-warnings.js');assert.match(w,/rules_version==='infinity_v2'/);assert.match(w,/stage-read-iv2:/);assert.match(read('trading.html'), /challenge-warnings\.js\?v=20261201a/);
 });
 
 test('restart eligibility: traders who already hold an Infinity run skip identity and KYC in both the engine status and the database restart', () => {
@@ -132,13 +132,14 @@ test('restart eligibility: traders who already hold an Infinity run skip identit
 
 test('chatbot: Infinity v3 answers in the seed match the migration; Stage 4 matches the public page', () => {
   const byId = Object.fromEntries(kb.map((r) => [r.id, r]));
-  const mig = read('supabase/migrations/20261130120000_support_kb_infinity_v3.sql');
+  const mig = read('supabase/migrations/20261130120000_support_kb_infinity_v3.sql') + read('supabase/migrations/20261201115000_support_kb_stage1_min_days.sql');
   for (const id of ['infinity-v3-rules', 'infinity-stage1', 'infinity-profit-cap', 'infinity-stage2', 'infinity-stage3', 'infinity-stage4', 'infinity-overview', 'infinity-v2-which-rules', 'infinity-v2-restart', 'infinity-v2-rules', 'infinity-v2-counted-trades']) {
     assert.ok(byId[id], id + ' in seed');
     assert.ok(mig.includes('$q$' + byId[id].answer + '$q$'), id + ': seed answer equals the migration');
   }
   assert.match(byId['infinity-v3-rules'].answer, /\| Account \| \$50,000 \| \$5,000 \| \$10,000 \|/);
   assert.match(byId['infinity-stage1'].answer, /\*\*No stop loss\*\* and \*\*no per-trade risk limit\*\*/);
+  assert.match(byId['infinity-stage1'].answer, /At least 5 winning days\*\* for runs started from 1 December 2026 11:00 UTC/);
   assert.match(byId['infinity-stage4'].answer, /\$25K is only the default account we can open automatically/);
   assert.doesNotMatch(byId['infinity-stage4'].answer, /A-book|real markets/, 'Stage 4 stays simulated until approved');
   assert.match(mig, /where public\.support_kb\.edited_by_owner is not true/);

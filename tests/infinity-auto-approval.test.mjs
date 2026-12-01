@@ -73,7 +73,7 @@ test('the trader sees "ready to trade" straight after applying, and the dashboar
   assert.match(flow, /Identity must be verified before any payout/);
   const dash = read('dashboard.html');
   assert.match(dash, /st\.eligible&&!loadInfinityPanel\.claimTried[\s\S]*action:'claim_infinity'/);
-  assert.match(read('start-challenge.html'), /checkout-flow\.js\?v=20261201-terms24/);
+  assert.match(read('start-challenge.html'), /checkout-flow\.js\?v=20261201-terms26/);
 });
 
 test('the ready email exists, has the key rule, and does not claim the identity is verified', () => {
