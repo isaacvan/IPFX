@@ -97,6 +97,9 @@ test('engine: every price change reaches the hub; Supabase keeps ticks only for 
   const out = ctx.f([{ symbol: 'XAUUSD' }, { symbol: 'NSXUSD' }, { symbol: 'USDJPY' }, { symbol: 'ETHUSD' }], new Set(['XAUUSD']));
   assert.deepEqual(out.map((q) => q.symbol), ['XAUUSD', 'USDJPY']);
   assert.match(engine, /tickRows\.length \? db\.from\("quote_ticks"\)\.insert\(tickRows\.map/);
+  // 1 Dec 2026: the database copy is switched off; the hub keeps the history.
+  assert.match(engine, /const STORE_TICKS_IN_DB = false;/);
+  assert.match(engine, /const tickRows = \(STORE_TICKS_IN_DB \? ticksToStore\(changed, watched\) : \[\]\) as Quote\[\];/);
 });
 
 test('page: hub first, Edge Function fallback, and empty second-level history falls back too', () => {

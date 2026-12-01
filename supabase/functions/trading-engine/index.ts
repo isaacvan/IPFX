@@ -545,6 +545,10 @@ const ROW_HEARTBEAT_MS = 1000;
 // still reads: symbols someone has open or holds (trade lows, Brain quote windows around trade open/close) and the currency pairs used
 // to convert non-USD P&L in the trade-lows job.
 const TICK_FX = new Set(["USDJPY", "GBPUSD", "USDCAD", "USDCHF"]);
+// 1 Dec 2026 (owner: move what can move to Oracle): the hub already keeps the 6-hour tick history that serves charts, and the
+// only database readers left (Brain quote windows, trade lows) are switched off. So ticks are no longer written to Supabase.
+// Set to true to bring the database copy back (the trade-lows job would need it).
+const STORE_TICKS_IN_DB = false;
 // Big Build step 2: the hub also gets the heartbeat rows (unchanged prices re-confirmed every 1s, exactly what live_quotes records), so
 // a quiet symbol stays fresh on traders' screens without the page asking the engine for a price every 0.75s.
 function heartbeatQuotes(rows: Record<string, unknown>[], changed: { symbol: string }[]): Quote[] {
@@ -1058,7 +1062,7 @@ async function runQuotePump(db: Db, durationMs: number): Promise<{ ticks: number
       if (changed.length) broadcastQuotes(changed).catch(() => {});
       if (rows.length && !dbWriteBusy) {
         const toWrite = rowsToWrite(rows, changed, rowWrittenAt, now);
-        const tickRows = ticksToStore(changed, watched) as Quote[];
+        const tickRows = (STORE_TICKS_IN_DB ? ticksToStore(changed, watched) : []) as Quote[];
         if (toWrite.length || tickRows.length) {
           dbWriteBusy = true;
           Promise.all([
