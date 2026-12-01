@@ -347,6 +347,33 @@ function drawdownCheck(a: Record<string, unknown>, trades: Record<string, unknow
 // deno-lint-ignore no-explicit-any
 async function stageChecklist(db: any, a: Record<string, unknown>, openTrades: number): Promise<{ title: string; items: { done: boolean; text: string }[]; ready: boolean; v2?: boolean; review_required?: boolean } | null> {
   if (a.status !== "active" && a.status !== "passed") return null;
+  // Infinity v3 (December rules, 1 Dec 2026): show exactly what infinity_v3_progress checks, from the run's own rules
+  // snapshot (including dated amendments such as Stage 1's winning days), so this list can never disagree with the pass.
+  if (a.rules_version === "infinity_v3") {
+    const { data: p, error } = await db.rpc("infinity_v2_progress", { p_account: a.id });
+    if (error || !p) throw new Error("V3_PROGRESS_UNAVAILABLE");
+    const r = (p.rules ?? {}) as Record<string, unknown>, unmet: string[] = Array.isArray(p.unmet) ? p.unmet : [];
+    const ok = (code: string) => !unmet.includes(code), money = (v: unknown) => "$" + Number(v ?? 0).toFixed(2);
+    const start = Number(a.starting_balance ?? 0), stg = Number(a.stage), items: { done: boolean; text: string }[] = [];
+    if (Number(r.target_pct) > 0) {
+      const cap = r.daily_profit_cap_pct != null ? ` (at most ${money(start * Number(r.daily_profit_cap_pct) / 100)} a day counts)` : "";
+      items.push({ done: ok("PROFIT_TARGET"), text: `Counted profit ${money(p.counted_profit)} of ${money(p.target)}${cap}` });
+    }
+    if (Number(r.min_trading_days) > 0) {
+      const minDay = r.min_day_profit_pct != null ? ` of at least ${Number(r.min_day_profit_pct)}% (${money(start * Number(r.min_day_profit_pct) / 100)})` : "";
+      items.push({ done: ok("TRADING_DAYS"), text: stg === 1 ? `${p.days}/${r.min_trading_days} winning days${minDay}` : `${p.days}/${r.min_trading_days} trading days` });
+    }
+    if (Number(r.min_counted_trades) > 0) items.push({ done: ok("COUNTED_TRADES"), text: `${p.n}/${r.min_counted_trades} counted trades` });
+    if (r.stage_score != null) items.push({ done: ok("STAGE_SCORE"), text: `Stage score ${p.score == null ? "not yet measurable" : Number(p.score).toFixed(2)} / ${r.stage_score}` });
+    if (r.lifetime_score != null) items.push({ done: ok("LIFETIME_SCORE"), text: `Lifetime score ${p.lifetime_score == null ? "not yet measurable" : Number(p.lifetime_score).toFixed(2)} / ${r.lifetime_score}` });
+    if (r.best_day_share != null) items.push({ done: ok("BEST_DAY"), text: `Best day ${p.best_day_share == null ? "n/a" : (Number(p.best_day_share) * 100).toFixed(1) + "%"} of counted profit (maximum ${(Number(r.best_day_share) * 100).toFixed(0)}%)` });
+    if (r.top3_share != null) items.push({ done: ok("TOP_TRADES"), text: `3 biggest wins ${p.top3_share == null ? "n/a" : (Number(p.top3_share) * 100).toFixed(1) + "%"} of counted profit (maximum ${(Number(r.top3_share) * 100).toFixed(0)}%)` });
+    if (stg === 4) items.push({ done: ok("PERFORMANCE_BREACH"), text: "Last trades within the performance limit" });
+    items.push({ done: ok("NOT_FLAT"), text: "No open positions or pending orders" });
+    items.push({ done: ok("INTEGRITY_REVIEW"), text: "Integrity review clear" });
+    if (stg === 2) items.push({ done: ok("IDENTITY_VERIFICATION"), text: "Identity verified (needed for Stage 3)" });
+    return { title: `Infinity v3 — Stage ${a.stage}`, items, ready: p.eligible === true, v2: true, review_required: p.integrity_hold === true };
+  }
   if(a.rules_version === "infinity_v2") {
     const {data:p,error}=await db.rpc("infinity_v2_progress",{p_account:a.id});if(error||!p)throw new Error("V2_SCORE_UNAVAILABLE");
     const r=p.rules,items:{done:boolean;text:string}[]=[];
