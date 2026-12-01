@@ -2548,9 +2548,15 @@ async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number
       if (q === null) continue;
     }
     const mark = t.side === "buy" ? q.bid : q.ask;
-    const pnl = await tradePnl(t, mark);
+    const grossPnl = await tradePnl(t, mark);
+    // The round-turn commission charged at close is shown and counted from the moment the trade is open, so live P&L,
+    // floating and equity already equal what closing would credit (it no longer drops by the commission at close).
+    const fee = grossPnl === null ? 0 : await openCommission(db, acct, t);
+    const pnl = grossPnl === null ? null : grossPnl - fee;
     if (pnl !== null) {
       floating += pnl;
+      // deno-lint-ignore no-explicit-any
+      (t as any).fee = fee;
       // deno-lint-ignore no-explicit-any
       (t as any).live_pnl = round2(pnl);
       // deno-lint-ignore no-explicit-any
@@ -3008,6 +3014,19 @@ async function accountQuote(db: Db, acct: Acct, symbol: string): Promise<Quote |
   if (p.fallback && Date.now()-(v2FallbackLogged.get(symbol) ?? 0)>60000) { v2FallbackLogged.set(symbol,Date.now()); mirrorLater(logFeedEvent(db, "outage", symbol, "Infinity v2 reference unavailable; current IPFX spread")); }
   const width = Number(p.spread);
   return { ...q, bid: q.mid-width/2, ask: q.mid+width/2, spread: width };
+}
+// Commission an open trade will be charged at close (same rate and formula as the close: per-lot round turn x volume).
+// Rates change rarely, so they are cached for a minute per rules family and symbol to keep state polls off the database.
+const commissionRateCache = new Map<string, { at: number; rate: number }>();
+async function openCommission(db: Db, acct: Acct, t: Tr): Promise<number> {
+  if (!rulesV2(acct)) return 0;
+  const key = (v2Family(acct.rules_version) ? "v2:" : "v1:") + t.symbol, hit = commissionRateCache.get(key);
+  let rate = hit && Date.now() - hit.at < 60000 ? hit.rate : null;
+  if (rate === null) {
+    rate = (await (v2Family(acct.rules_version) ? accountSpec(db, acct, t.symbol) : symbolCheck(db, t.symbol))).commissionPerLot;
+    commissionRateCache.set(key, { at: Date.now(), rate });
+  }
+  return round2(rate * Number(t.volume));
 }
 async function accountSpec(db: Db, acct: Acct, symbol: string): Promise<SymbolCheck> {
   const spec = await symbolCheck(db, symbol);

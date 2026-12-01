@@ -5782,7 +5782,7 @@ function refreshClientMarks(){
       const mark=p.side==='buy'?q.bid:q.ask;
       if(conv!=null&&isFinite(mark)){
         const dir=p.side==='buy'?1:-1;
-        pnl=Math.round((mark-(+p.open_price))*dir*meta.contractSize*(+p.volume)*conv*100)/100;
+        pnl=Math.round(((mark-(+p.open_price))*dir*meta.contractSize*(+p.volume)*conv-(+p.fee||0))*100)/100;
         p.mark=mark;
         p.live_pnl=pnl;
       }
@@ -5917,7 +5917,7 @@ function renderPosTable(o){
       <td>${money(margin)}</td>
       <td>${money(exposure)}</td>
       <td>${utcStamp(p.opened_at)}</td>
-      <td>—</td><td>—</td>
+      <td title="Commission, already included in P&amp;L">${+p.fee>0?'-'+money(+p.fee):'—'}</td><td>—</td>
       <td class="postbl-pnl" id="tblpnl-${p.id}">—</td>
       <td class="postbl-id">${p.order_id!=null?'#'+p.order_id:'—'}</td>
       <td class="postbl-id">${String(p.id).slice(0,8).toUpperCase()}</td>
@@ -5982,9 +5982,12 @@ function renderClosedTable(){
   const rows=all.filter(t=>!start||new Date(t.closed_at)>=start);
   let totalPnl=0,totalAmt=0;
   const html=rows.map(t=>{
-    const pnl=+t.pnl;
+    const pnl=+t.pnl, fee=+t.commission||0;
+    // P&L is the price move; Net P&L is what the balance received (after commission). A profit removed under the
+    // stop-loss rule keeps its price move in P&L but nets to zero.
+    const gross=Math.round(((t.stripped_profit!=null?+t.stripped_profit:pnl)+fee)*100)/100;
     totalPnl+=pnl;totalAmt+=+t.volume;
-    const isPos=pnl>=0;
+    const isPos=pnl>=0, grossPos=gross>=0;
     return `<tr>
       <td>${t.symbol}</td>
       <td>${utcStamp(t.opened_at)}</td>
@@ -5996,8 +5999,8 @@ function renderClosedTable(){
       <td>${t.tp!=null?fmtPx(t.tp):'—'}</td>
       <td>${utcStamp(t.closed_at)}</td>
       <td>${fmtPx(t.close_price)}</td>
-      <td>—</td><td>—</td>
-      <td class="postbl-pnl ${isPos?'pos':'neg'}">${signedMoney(pnl)}</td>
+      <td>${fee>0?'-'+money(fee):'—'}</td><td>—</td>
+      <td class="postbl-pnl ${grossPos?'pos':'neg'}">${signedMoney(gross)}</td>
       <td class="postbl-pnl ${isPos?'pos':'neg'}">${signedMoney(pnl)}</td>
       <td class="postbl-id">${t.order_id!=null?'#'+t.order_id:'—'}</td>
       <td class="postbl-id">${String(t.id).slice(0,8).toUpperCase()}</td>
