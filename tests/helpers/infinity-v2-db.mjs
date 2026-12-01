@@ -116,6 +116,7 @@ export async function v2db({adapters=true,restart=true,v3=true}={}){
    insert into platform_legal_documents(version,kind,document_url) values('test-v3','terms','/legal/test-v3.html') on conflict do nothing;`);
   await db.exec(sqlFile('20261127100000_infinity_v3_foundation'));
  }
+ await db.exec(sqlFile('20261201213000_progress_skip_quiet_accounts'));
  await db.exec('update infinity_v2_pricing_profiles set commission_round_turn_per_lot=6 where commission_round_turn_per_lot is null');
  await db.exec("update infinity_v2_settings set integration_ready=true,terms_version='test-v2',infinity_v2_enabled=true,cutover_at=clock_timestamp()-interval '1 day' where singleton");
  const account=async({stage=1,parent=null,version='infinity_v2',created=null}={})=>{
