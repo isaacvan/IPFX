@@ -27,6 +27,7 @@
     const rows = [];
     for (const j of h.jobs || []) rows.push([j.ok, j.title, j.age_s == null ? 'no run found' : 'ran ' + ago(new Date(Date.now() - j.age_s * 1000).toISOString())]);
     for (const b of h.heartbeats || []) {
+      if (['ab-classifier', 'brain-scan'].includes(b.worker)) continue; // Brain switched off 1 Dec 2026
       const ok = b.ok && Date.now() - Date.parse(b.at) < (['trade-lows', 'infinity-quote-risk'].includes(b.worker) ? 60000 : 300000);
       const extra = b.worker === 'hub' && b.detail ? ` · ${esc(b.detail.authed ?? 0)} traders connected · ${esc(b.detail.risk?.trades ?? 0)} positions watched` : !b.ok && b.detail?.error ? ' · ' + esc(b.detail.error) : '';
       rows.push([ok, esc(WORKER[b.worker] || b.worker) + extra, ago(b.at), true]);
@@ -70,8 +71,7 @@
     const link = (href, title, sub) => `<a class="item" href="${href}" style="text-decoration:none;color:inherit"><div class="body"><b>${title}</b><span>${sub}</span></div><div class="trail"><span class="muted">›</span></div></a>`;
     return `<div class="grouphead">More settings</div><div class="group">
       ${link('/admin.html', 'Risk policy, challenge presets and chatbot', 'In Operations')}
-      ${link('/team-treasury.html#validationPanel', 'Paper validation journal', 'Classic Treasury page')}
-      ${link('/team-brain.html', 'Brain: alerts and per-trader model', 'Classic Brain page')}</div>`;
+      ${link('/team-treasury.html#validationPanel', 'Paper validation journal', 'Classic Treasury page')}</div>`;
   }
 
   function render() {

@@ -7,11 +7,16 @@
 <body><div class="os-app">
   <nav class="os-side" id="osSide" aria-label="Team workspace"></nav>
   <div class="os-pane">
-    <header class="os-toolbar"><h1 id="osTitle">Brain</h1><div class="row"><span class="status" id="osStatus" role="status">Live every 10 seconds</span><a class="btn sm" href="/team-brain.html" target="_blank" rel="noopener">Open full screen</a></div></header>
-    <!-- The real Brain page, unchanged: same panels, alerts, desktop notifications and 10-second refresh. -->
-    <iframe id="brainFrame" title="Brain" src="/team-brain.html?embed=1" style="display:block;width:100%;height:calc(100vh - 53px);border:0;background:#0a0a0c" allow="notifications"></iframe>
+    <header class="os-toolbar"><h1 id="osTitle">Brain</h1><div class="row"><span class="status" id="osStatus" role="status">Switched off</span></div></header>
+    <!-- Owner decision 1 Dec 2026: the Brain is switched off to keep load off the database. Its jobs are paused and
+         its data is kept (migration 20261201160000_switch_off_brain.sql explains how to turn it back on). -->
+    <div style="padding:32px;max-width:640px;color:#c9ccd3;line-height:1.6">
+      <h2 style="margin:0 0 8px;font-size:18px;color:#fff">The Brain is switched off</h2>
+      <p style="margin:0">Since 1 December 2026 the Brain's scans, alerts, classifier and detectors no longer run, to keep load off the database.
+      Its past data is kept, so it can be switched back on. Trading, rule checks, payouts, copy trading and Treasury are not affected.</p>
+    </div>
   </div>
 </div>
-<script src="/assets/js/team-shell.js?v=20261018a"></script>
+<script src="/assets/js/team-shell.js?v=20261201b"></script>
 <script>window.TeamOS.mount({ page: 'brain', title: 'Brain' });</script>
 </body></html>

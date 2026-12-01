@@ -165,10 +165,11 @@ test('Books risk plan sends the whole plan through the owner action and shows th
   assert.match(ctl, /from\('ab_equity_guard'\)/);
 });
 
-test('the workspace Brain is the real Brain page, unchanged, with only its own team nav hidden', () => {
+test('the Brain is switched off (1 Dec 2026): no nav entry, a notice instead of the polling page, classic page kept', () => {
   const page = read('workspace/brain.html'), brain = read('team-brain.html'), js = read('assets/js/team-brain.js'), link = read('assets/js/workspace-link.js');
-  assert.match(page, /<iframe id="brainFrame" title="Brain" src="\/team-brain\.html\?embed=1"/);
-  assert.match(read('assets/js/team-shell.js'), /id: 'brain', label: 'Brain', href: '\/workspace\/brain\.html'/);
+  assert.doesNotMatch(page, /<iframe/);
+  assert.match(page, /The Brain is switched off/);
+  assert.doesNotMatch(read('assets/js/team-shell.js'), /id: 'brain'/);
   assert.match(brain, /window\.top!==window&&new URLSearchParams\(location\.search\)\.has\('embed'\)/);
   assert.match(brain, /\.ws-embed header\.top nav\{display:none\}/);
   assert.match(js, /\(window\.top\|\|window\)\.location\.replace\('\/team-login\.html\?next='/);

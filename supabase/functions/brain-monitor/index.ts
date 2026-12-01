@@ -7,10 +7,10 @@ import { solutionOptions } from "../_shared/brain-solutions.ts";
 import { e8TraderPerformanceRead } from "../_shared/e8-trader-performance.ts";
 
 const ORIGINS = new Set(["https://ipfxcapital.com", "https://www.ipfxcapital.com", "http://localhost:3000", "http://localhost:8127"]);
+// Brain jobs (ledger, classifier, alert scan, trader detector) were switched off on 1 Dec 2026, so they are not health-checked.
 const JOBS = [
-  ["ipfx-ab-ledger", "Trade ledger", 300], ["ipfx-ab-classifier", "Classifier trigger", 300], ["ipfx-brain-scan", "Alert scan", 180],
   ["ipfx-treasury", "Payout forecast", 10800], ["ipfx-book-reconcile", "Order reconciler", 300], ["ipfx-drawdown-sweep", "Account rule checks", 120],
-  ["ipfx-quote-pump", "Price pump", 120], ["ipfx-demo-mirror-outbox", "Demo mirror", 300], ["ipfx-trader-detector", "Trader detector", 1800],
+  ["ipfx-quote-pump", "Price pump", 120], ["ipfx-demo-mirror-outbox", "Demo mirror", 300],
 ] as const;
 const SEVERITY_RANK: Record<string, number> = { critical: 0, warning: 1, good: 2, info: 3 };
 type BrainProfile = { person_id: string; book_state: string; state_since?: string; state_reason?: string;
