@@ -12,5 +12,5 @@ test('v3 runs use the database progress check, before any older checklist', () =
   assert.match(block, /ready: p\.eligible === true/);
   assert.match(block, /a day counts\)/);
   assert.match(block, /winning days/);
-  for (const code of ['PROFIT_TARGET', 'TRADING_DAYS', 'NOT_FLAT', 'INTEGRITY_REVIEW', 'IDENTITY_VERIFICATION']) assert.match(block, new RegExp(`ok\("${code}"\)`));
+  for (const code of ['PROFIT_TARGET', 'TRADING_DAYS', 'NOT_FLAT', 'INTEGRITY_REVIEW', 'IDENTITY_VERIFICATION']) assert.ok(block.includes('ok("' + code + '")'), code);
 });
