@@ -82,7 +82,9 @@ test('function and pages: DELETE confirmation, cancel link, 7 days, storage firs
   const sql = read('supabase/migrations/20261127150000_account_deletion.sql');
   assert.match(sql, /erase_after timestamptz not null default now\(\) \+ interval '7 days'/);
   const dash = read('dashboard.html'); const page = read('delete-account.html');
-  assert.match(dash, /id="deleteAccountBtn"/); assert.match(dash, /functions\/v1\/account-deletion/);
+  assert.match(dash, /id="deleteAccountBtn"/);
+  // 1 Dec 2026: the box must start closed. An inline display:flex overrode the hidden attribute, so it opened on every visit.
+  assert.match(dash, /<div id="delAcctModal"[^>]*hidden style="[^"]*display:none;/); assert.match(dash, /functions\/v1\/account-deletion/);
   assert.match(page, /action: 'cancel', token: token/);
   for (const t of [fn, page, dash.slice(dash.indexOf('delAcctModal') - 200, dash.indexOf('delAcctModal') + 2500)]) assert.doesNotMatch(t, /\bE8\b/);
 });
