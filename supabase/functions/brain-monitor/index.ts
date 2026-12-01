@@ -8,7 +8,7 @@ import { e8TraderPerformanceRead } from "../_shared/e8-trader-performance.ts";
 
 const ORIGINS = new Set(["https://ipfxcapital.com", "https://www.ipfxcapital.com", "http://localhost:3000", "http://localhost:8127"]);
 const JOBS = [
-  ["ipfx-ab-ledger", "Trade ledger", 300], ["ipfx-ab-classifier", "Classifier trigger", 300], ["ipfx-brain-scan", "Alert scan", 60],
+  ["ipfx-ab-ledger", "Trade ledger", 300], ["ipfx-ab-classifier", "Classifier trigger", 300], ["ipfx-brain-scan", "Alert scan", 180],
   ["ipfx-treasury", "Payout forecast", 10800], ["ipfx-book-reconcile", "Order reconciler", 300], ["ipfx-drawdown-sweep", "Account rule checks", 120],
   ["ipfx-quote-pump", "Price pump", 120], ["ipfx-demo-mirror-outbox", "Demo mirror", 300], ["ipfx-trader-detector", "Trader detector", 1800],
 ] as const;
