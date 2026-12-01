@@ -84,7 +84,7 @@ test('function and pages: DELETE confirmation, cancel link, 7 days, storage firs
   const dash = read('dashboard.html'); const page = read('delete-account.html');
   assert.match(dash, /id="deleteAccountBtn"/);
   // 1 Dec 2026: the box must start closed. An inline display:flex overrode the hidden attribute, so it opened on every visit.
-  assert.match(dash, /<div id="delAcctModal"[^>]*hidden style="[^"]*display:none;/); assert.match(dash, /functions\/v1\/account-deletion/);
+  assert.match(dash, /<div id="delAcctModal"[^>]*hidden style="[^"]*display:none;/); assert.match(dash, /functions\/v1\/account-deletion/);
   assert.match(page, /action: 'cancel', token: token/);
   for (const t of [fn, page, dash.slice(dash.indexOf('delAcctModal') - 200, dash.indexOf('delAcctModal') + 2500)]) assert.doesNotMatch(t, /\bE8\b/);
 });
