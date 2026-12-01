@@ -3464,6 +3464,9 @@ const handleRequest = async (req: Request): Promise<Response> => {
     const hubDb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const ids = (Array.isArray(body.account_ids) ? body.account_ids : []).map(String)
       .filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 25);
+    // 24-hour side-by-side test (1 Dec 2026, migration 20261201200000): record which accounts the hub asked about, so every breach
+    // can be matched to a hub request before the per-price database check is retired. Best effort; never delays enforcement.
+    if (ids.length) hubDb.from("risk_hub_requests").insert(ids.map((account_id: string) => ({ account_id }))).then(() => {}, () => {});
     const results: Record<string, unknown>[] = [];
     for (const id of ids) {
       const { data: acct, error: lookupError } = await hubDb.from("trading_accounts").select("*").eq("id", id).maybeSingle();
