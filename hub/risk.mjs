@@ -15,6 +15,7 @@ export class Risk {
       this.jobs.set(row.id,{firstAt:row.firstAt,dueAt:Date.now(),failures:0});
     }
     this.slDeadline = null; this.lastFull = 0; this.flushing = false;
+    this.widths = {}; this.widthMaxAgeMs = 0;   // reference spreads for v2/v3 marks, from the full snapshot (see widthFor)
     this.stats = { attemptedAccounts: 0, checkedAccounts: 0, terminalSkips: 0, responseErrors: 0, triggers: {}, enforceCalls: 0, enforcedAccounts: 0, enforceErrors: 0, refreshes: 0, refreshErrors: 0 };
   }
 
@@ -46,6 +47,7 @@ export class Risk {
   apply(snap, onlyAccount) {
     if (!snap) return;
     if (snap.sl_deadline_seconds !== undefined) this.slDeadline = snap.sl_deadline_seconds == null ? null : Number(snap.sl_deadline_seconds);
+    if (!onlyAccount && snap.widths && typeof snap.widths === 'object') { this.widths = snap.widths; this.widthMaxAgeMs = Number(snap.width_max_age_ms) || 0; }
     const dropAccount = (id) => {
       for (const tid of this.accTrades.get(id) ?? []) this.removeTrade(tid);
       for (const [pid, p] of this.pending) if (p.account_id === id) this.removePending(pid);
@@ -94,11 +96,29 @@ export class Risk {
     return null;
   }
 
-  pnl(t) {
+  // Infinity v2/v3 accounts are marked by the database at mid +/- half a "reference" width (the reference broker's spread times the
+  // symbol's markup), not at the raw feed bid/ask; the snapshot carries that width per symbol. The reference can be older here than in
+  // the database (snapshot every 30s), so it is trusted for the database window plus 35s: it only ever makes this watcher stricter.
+  v2(a) { return a?.rules_version === 'infinity_v2' || a?.rules_version === 'infinity_v3'; }
+  widthFor(symbol, a) {
+    if (!this.v2(a)) return null;
+    const w = this.widths[symbol];
+    if (!w || !(Number(w.w) > 0) || !Number.isFinite(Number(w.at))) return null;
+    return Date.now() - Number(w.at) <= this.widthMaxAgeMs + 35_000 ? Number(w.w) : null;
+  }
+  // The raw mark and the database's widened mark for one position. adverse is the one that is worse for the trader, favourable the other.
+  marks(t, q, a) {
+    const buy = t.side === 'buy', raw = buy ? q.b : q.a, w = this.widthFor(t.symbol, a);
+    if (w == null) return { adverse: raw, favourable: raw };
+    const wide = buy ? q.m - w / 2 : q.m + w / 2;
+    return buy ? { adverse: Math.min(raw, wide), favourable: Math.max(raw, wide) } : { adverse: Math.max(raw, wide), favourable: Math.min(raw, wide) };
+  }
+
+  pnl(t, a = null) {
     const q = this.quotes.get(t.symbol), spec = this.specs[t.symbol];
     if (!q || !spec) return null;
     const c = this.conv(spec.quote); if (c == null) return null;
-    const mark = t.side === 'buy' ? q.b : q.a, dir = t.side === 'buy' ? 1 : -1;
+    const mark = this.marks(t, q, a ?? this.accounts.get(t.account_id)).adverse, dir = t.side === 'buy' ? 1 : -1;
     return (mark - Number(t.open_price)) * dir * spec.contract * Number(t.volume) * c;
   }
 
@@ -106,7 +126,7 @@ export class Risk {
   limits(a) {
     if (a.status !== 'active' || a.revoked || (a.venue && a.venue !== 'ipfx') || a.challenge_type === 'demo') return null;
     let floating = 0;
-    for (const tid of this.accTrades.get(a.id) ?? []) { const p = this.pnl(this.trades.get(tid)); if (p == null) return null; floating += p; }
+    for (const tid of this.accTrades.get(a.id) ?? []) { const p = this.pnl(this.trades.get(tid), a); if (p == null) return null; floating += p; }
     const equity = Number(a.balance) + floating, start = Number(a.starting_balance);
     const ddAmount = start * Number(a.max_drawdown_pct) / 100, paid = Number(a.total_paid_out ?? 0);
     const mode = a.drawdown_mode ?? 'static';
@@ -130,12 +150,13 @@ export class Risk {
       const t = this.trades.get(tid); if (!t) continue;
       touched.add(t.account_id);
       const px = ex(t.side), sl = t.sl == null ? null : Number(t.sl), tp = t.tp == null ? null : Number(t.tp);
+      const mk = this.marks(t, q, this.accounts.get(t.account_id));
       if (t.side === 'buy') {
-        if (sl != null && px <= sl) this.flag(t.account_id, 'stop_loss');
-        else if (tp != null && px >= tp) this.flag(t.account_id, 'take_profit');
+        if (sl != null && mk.adverse <= sl) this.flag(t.account_id, 'stop_loss');
+        else if (tp != null && mk.favourable >= tp) this.flag(t.account_id, 'take_profit');
       } else {
-        if (sl != null && px >= sl) this.flag(t.account_id, 'stop_loss');
-        else if (tp != null && px <= tp) this.flag(t.account_id, 'take_profit');
+        if (sl != null && mk.adverse >= sl) this.flag(t.account_id, 'stop_loss');
+        else if (tp != null && mk.favourable <= tp) this.flag(t.account_id, 'take_profit');
       }
       const trail = t.trail_distance == null ? 0 : Number(t.trail_distance);
       if (trail > 0) {
