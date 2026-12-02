@@ -606,3 +606,51 @@ html[data-ptab="trade"][data-pticket="min"] #tab-order>*:not(.op-trade-row):not(
 html[data-pticket="min"] .eng-toast.rule{padding:8px 10px!important}
 html[data-pticket="min"] .eng-toast.rule .rule-pos,html[data-pticket="min"] .eng-toast.rule .rule-txt{display:none!important}
 html[data-pticket="min"] .eng-toast.rule .rule-act{margin-top:6px}
+
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════
+   Phone held sideways, Chart tab (2 Dec 2026): the chart was squeezed into about a third of the screen, because the
+   slim-bar rules near the top of this file are overridden by the later "clean pass", and the order strip stayed in
+   portrait form under the chart. Now the bars are slim and Sell / lots / Buy sit in a column beside the chart, so the
+   chart gets the full height. Portrait and desktop are untouched (this file is not loaded on desktop).
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+@media (orientation: landscape) and (max-height: 520px) {
+  :root{--ph-top:calc(38px + env(safe-area-inset-top,0px));--ph-tab:calc(36px + env(safe-area-inset-bottom,0px))}
+  .topbar{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}
+  .topbar .ph-sym{min-height:32px}
+  .ph-tabbar{padding-top:0!important}
+  .ph-tabbar button{flex-direction:row!important;gap:6px!important;font-size:11px!important}
+  .ph-tabbar button svg{width:16px!important;height:16px!important;padding:3px 6px!important;border-radius:9px!important}
+  .ph-tabbar .ph-badge{position:static!important;margin-left:2px}
+  .chart-toolbar{padding-top:0!important;padding-bottom:0!important;min-height:0!important}
+  .chart-toolbar>*{max-height:34px}
+
+  /* Trade tab: chart and ticket side by side (a later "!important" rule had shrunk the chart to a sliver 86px wide) */
+  html[data-ptab="trade"] .layout{flex-direction:row!important}
+  html[data-ptab="trade"] .chart-wrap{flex:1 1 0!important;min-height:0!important;min-width:0}
+
+  /* Chart tab: chart on the left at full height, order column on the right */
+  html[data-ptab="chart"] .chart-wrap{display:grid!important;grid-template-columns:minmax(0,1fr) min(172px,26vw);grid-template-rows:auto minmax(0,1fr) auto auto auto}
+  html[data-ptab="chart"] .chart-wrap>.chart-toolbar{grid-column:1;grid-row:1}
+  html[data-ptab="chart"] .chart-wrap>.chart-area{grid-column:1;grid-row:2;min-height:0}
+  html[data-ptab="chart"] .chart-wrap>.brw{grid-column:1;grid-row:3}
+  html[data-ptab="chart"] .chart-wrap>.rule-reminders{grid-column:1;grid-row:4}
+  html[data-ptab="chart"] .chart-wrap>.chart-footer{grid-column:1;grid-row:5}
+  html[data-ptab="chart"] .chart-wrap>.qt{grid-column:2;grid-row:1 / 6;display:flex!important;flex-direction:column;gap:6px;height:auto!important;min-height:0;overflow-y:auto;padding:6px 8px!important;border-left:1px solid var(--line)}
+  html[data-ptab="chart"] .chart-wrap>.qt .ph-grab,
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-grip,
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-sym,
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-margin{display:none!important}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-head #phOrdType{flex:1 1 auto;min-width:0}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-head .qt-exp{flex:0 0 auto;order:2}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-head .qt-chips{order:3;flex:1 0 100%;display:flex;gap:4px}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-head .qt-chips .qt-chip{flex:1 1 0;min-width:0;padding:0 4px;justify-content:center}
+  html[data-ptab="chart"] .chart-wrap>.qt>*{flex-shrink:0!important}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-more:not([hidden]){display:block}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-presets{display:flex;flex-wrap:wrap;gap:4px}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-presets button{flex:1 0 30%;min-width:0;padding:0 4px}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-trade{display:flex!important;flex-direction:column;gap:6px;width:100%}
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-sell,
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-buy,
+  html[data-ptab="chart"] .chart-wrap>.qt .qt-lots{width:100%!important;height:40px!important;min-height:0!important;flex:0 0 auto}
+}
