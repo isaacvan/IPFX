@@ -163,17 +163,22 @@
         ${r.items.map((i) => `<div class="item">${tick(i.done)}<div class="body"><b style="font-weight:600">${esc(i.text)}</b></div></div>`).join('')}</div>`;
   }
   // Did floating loss inside any trade reach the daily-loss or overall drawdown floor? Each trade is measured on its own.
+  // "No" is only shown when every trade's whole life has a price record; with gaps the answer is "Unknown", unless a recorded price did hit.
   function drawdownSection(d, label) {
     if (!d) return '';
+    const full = d.trades_checked || 0, part = d.trades_partly_checked || 0, none = d.trades_not_checked || 0, total = full + part + none;
+    const gaps = part > 0 || none > 0 || !!d.history_truncated;
     const row = (name, allow, x) => {
-      if (!x) return `<div class="item"><div class="body"><b style="font-weight:600">${name}</b><span>No recorded worst price yet</span></div></div>`;
-      const hit = x.hit;
-      return `<div class="item"><div class="body"><b style="font-weight:600">${name} (allowance ${usd(allow)})</b><span>${hit ? 'Reached by ' + usd(Math.abs(x.closest_margin)) + ' beyond the floor' : 'Closest it came: ' + usd(x.closest_margin) + ' above the floor'}; the worst floating loss in that one trade was ${usd(Math.abs(x.floating_loss_in_that_trade))}</span></div><div class="trail">${cap(hit ? 'Yes, hit' : 'No', hit ? 'red' : 'green')}</div></div>`;
+      const title = `<b style="font-weight:600">${name} (allowance ${usd(allow)})</b>`;
+      if (!x) return `<div class="item"><div class="body">${title}<span>${total ? 'No price record for any of these trades, so this cannot be answered' : 'No trades yet'}</span></div>${total ? `<div class="trail">${cap('Unknown', 'orange')}</div>` : ''}</div>`;
+      const hit = x.hit === true, unknown = !hit && gaps;
+      const detail = hit ? 'Reached by ' + usd(Math.abs(x.closest_margin)) + ' beyond the floor'
+        : (unknown ? 'Not reached in the prices on record, but the missing ones could have. Closest on record: ' : 'Closest it came: ') + usd(x.closest_margin) + ' above the floor';
+      return `<div class="item"><div class="body">${title}<span>${detail}; the worst floating loss in that one trade was ${usd(Math.abs(x.floating_loss_in_that_trade))}</span></div><div class="trail">${cap(hit ? 'Yes, hit' : unknown ? 'Unknown' : 'No', hit ? 'red' : unknown ? 'orange' : 'green')}</div></div>`;
     };
-    const total = d.trades_checked + d.trades_not_checked;
     return `${head('Drawdown during trades' + (label ? ' · ' + esc(label) : ''), 'floating loss inside a trade')}
       <div class="group">${row('Daily loss limit', d.daily_loss_allowance, d.daily)}${row('Overall drawdown (' + esc(d.mode) + ')', d.overall_drawdown_allowance, d.overall)}
-        <div class="item"><div class="body"><span>Checked ${esc(d.trades_checked)} of ${esc(total)} trades; the rest have no recorded worst price. Each trade is measured on its own (the closed balance when it opened plus its worst floating loss), so trades open at the same time are not added together.</span></div></div></div>`;
+        <div class="item"><div class="body"><span>Full price record for ${esc(full)} of ${esc(total)} trades; ${esc(part)} have only part of their life recorded and ${esc(none)} have none.${d.history_truncated ? ' Older trades beyond the newest 2,000 are not included.' : ''} Each trade is measured on its own (the closed balance when it opened plus its worst floating loss), so trades open at the same time are not added together.</span></div></div></div>`;
   }
   function readinessSection(r, label) {
     if (!r) return '';

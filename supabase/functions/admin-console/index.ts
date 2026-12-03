@@ -305,22 +305,28 @@ function passageProbability(mu: number, sigma: number, targetUp: number, targetD
 }
 
 // Did floating loss inside a trade ever reach the daily-loss or overall drawdown floor? Uses the worst price each trade is recorded to have
-// seen (ipfx_trade_lows, observed from our own ticks; trades without a recorded low are counted as not checked). It measures each trade on
-// its own: the closed balance when it opened plus that trade's worst floating loss, so other trades open at the same time are not added.
+// seen (ipfx_trade_lows, observed from our own ticks). It measures each trade on its own: the closed balance when it opened plus that
+// trade's worst floating loss, so other trades open at the same time are not added.
 // The overall floor follows the account's rule: peak closed balance minus the allowance (trailing), or the start minus the allowance (static).
-function drawdownCheck(a: Record<string, unknown>, trades: Record<string, unknown>[], lows: Map<string, { low: number; at: string | null }>) {
+// "hit" is true when any recorded price reached the floor, false only when every trade's whole life was recorded and none did, and
+// null (unknown) otherwise: a missing or part-recorded trade must never read as "not hit".
+type TradeLow = { low: number; at: string | null; openPrice: number; scannedUntil: string | null; incomplete: boolean };
+function drawdownCheck(a: Record<string, unknown>, trades: Record<string, unknown>[], lows: Map<string, TradeLow>, historyTruncated = false) {
   const num = (v: unknown) => Number(v ?? 0);
   const start = num(a.starting_balance), ddAllow = start * num(a.max_drawdown_pct) / 100, dlAllow = start * num(a.daily_loss_pct) / 100;
   if (!(start > 0) || !(ddAllow > 0)) return null;
   const closed = trades.filter((t) => t.status === "closed" && t.closed_at).sort((x, y) => Date.parse(String(x.closed_at)) - Date.parse(String(y.closed_at)));
   const balAt = (ms: number) => { let b = start, peak = start; for (const t of closed) { if (Date.parse(String(t.closed_at)) > ms) break; b += num(t.pnl); peak = Math.max(peak, b); } return { b, peak }; };
   const trailing = String(a.drawdown_mode ?? "static") !== "static";
-  let checked = 0, notChecked = 0;
+  let checked = 0, partlyChecked = 0, notChecked = 0;
+  const openFreshAfter = Date.now() - 5 * 60_000;
   let worstDaily: { margin: number; trade: unknown; low: number } | null = null, worstOverall: { margin: number; trade: unknown; low: number } | null = null;
   for (const t of trades) {
     const l = lows.get(String(t.id));
-    if (!l || !Number.isFinite(l.low)) { notChecked++; continue; }
-    checked++;
+    // A low measured from a different entry price belongs to a different position.
+    if (!l || !Number.isFinite(l.low) || l.openPrice !== num(t.open_price)) { notChecked++; continue; }
+    const needUntil = t.status === "closed" ? Date.parse(String(t.closed_at)) : openFreshAfter;
+    if (!l.incomplete && Date.parse(String(l.scannedUntil)) >= needUntil) checked++; else partlyChecked++;
     const opened = Date.parse(String(t.opened_at)), vol = num(t.volume);
     const loss = Math.min(0, l.low * vol);
     const worst = balAt(opened).b + loss;
@@ -334,11 +340,14 @@ function drawdownCheck(a: Record<string, unknown>, trades: Record<string, unknow
     if (!worstOverall || mo < worstOverall.margin) worstOverall = { margin: mo, trade: t.id, low: loss };
   }
   const r2 = (v: number) => Math.round(v * 100) / 100;
+  const unproven = partlyChecked > 0 || notChecked > 0 || historyTruncated;
+  const verdict = (reached: boolean) => reached ? true : unproven ? null : false;
   return {
-    trades_checked: checked, trades_not_checked: notChecked, mode: trailing ? "trailing closed balance" : "static",
+    trades_checked: checked, trades_partly_checked: partlyChecked, trades_not_checked: notChecked, history_truncated: historyTruncated,
+    mode: trailing ? "trailing closed balance" : "static",
     daily_loss_allowance: r2(dlAllow), overall_drawdown_allowance: r2(ddAllow),
-    daily: worstDaily ? { hit: worstDaily.margin <= 0, closest_margin: r2(worstDaily.margin), floating_loss_in_that_trade: r2(worstDaily.low), trade_id: worstDaily.trade } : null,
-    overall: worstOverall ? { hit: worstOverall.margin <= 0, closest_margin: r2(worstOverall.margin), floating_loss_in_that_trade: r2(worstOverall.low), trade_id: worstOverall.trade } : null,
+    daily: worstDaily ? { hit: verdict(worstDaily.margin <= 0), closest_margin: r2(worstDaily.margin), floating_loss_in_that_trade: r2(worstDaily.low), trade_id: worstDaily.trade } : null,
+    overall: worstOverall ? { hit: verdict(worstOverall.margin <= 0), closest_margin: r2(worstOverall.margin), floating_loss_in_that_trade: r2(worstOverall.low), trade_id: worstOverall.trade } : null,
   };
 }
 
@@ -1614,12 +1623,12 @@ Deno.serve(async (req) => {
 
     // one profile per account (a trader may have multiple challenge accounts
     // over time) plus a combined profile across everything.
-    const lowsByTrade = new Map<string, { low: number; at: string | null }>();
+    const lowsByTrade = new Map<string, TradeLow>();
     try {
       const ids = (allTrades ?? []).map((t: Record<string, unknown>) => String(t.id));
       for (let i = 0; i < ids.length; i += 400) {
-        const { data: lr } = await db.from("ipfx_trade_lows").select("trade_id,low_per_lot_usd,low_at").in("trade_id", ids.slice(i, i + 400)).not("low_per_lot_usd", "is", null);
-        for (const r of lr ?? []) lowsByTrade.set(String(r.trade_id), { low: Number(r.low_per_lot_usd), at: r.low_at ? String(r.low_at) : null });
+        const { data: lr } = await db.from("ipfx_trade_lows").select("trade_id,low_per_lot_usd,low_at,open_price,scanned_until,incomplete").in("trade_id", ids.slice(i, i + 400)).not("low_per_lot_usd", "is", null);
+        for (const r of lr ?? []) lowsByTrade.set(String(r.trade_id), { low: Number(r.low_per_lot_usd), at: r.low_at ? String(r.low_at) : null, openPrice: Number(r.open_price), scannedUntil: r.scanned_until ? String(r.scanned_until) : null, incomplete: r.incomplete !== false });
       }
     } catch (_) { /* the check just reports trades as not checked */ }
     const stageReqs = await Promise.all(accountsFor.map((a: Record<string, unknown>) =>
@@ -1632,7 +1641,7 @@ Deno.serve(async (req) => {
         profile: buildStrategyProfile(ts), readiness: computeReadiness(ts, a),
         mid_challenge: midChallengeSignal(ts, a, null),
         stage_requirements: stageReqs[i],
-        drawdown_check: drawdownCheck(a, ts, lowsByTrade),
+        drawdown_check: drawdownCheck(a, ts, lowsByTrade, (allTrades ?? []).length >= 2000),
       };
     });
     const combinedProfile = buildStrategyProfile(allTrades ?? []);

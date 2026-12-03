@@ -14,7 +14,7 @@ test('admin overview: archived restart runs are returned per trader with their o
   assert.match(fn, /previous_runs: a\.challenge_type === "infinity" \? \(previousByUser\.get\(a\.user_id as string\) \?\? \[\]\) : \[\]/);
   assert.match(fn, /rules_version: a\.rules_version \?\? null,\s+started_at: a\.created_at,/);
   assert.match(fn, /realized_pnl: Math\.round\(\(Number\(r\.balance\) - Number\(r\.starting_balance\)\) \* 100\) \/ 100,/);
-  assert.match(read('workspace/traders.html'), /ws-traders\.js\?v=20261129a/);
+  assert.match(read('workspace/traders.html'), /ws-traders\.js\?v=20261204a/);
 });
 
 function boot(overview, detail, stageReady = { accounts: [] }, calls = []) {
