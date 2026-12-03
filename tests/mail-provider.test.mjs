@@ -147,3 +147,19 @@ test('phone early-access email: marketing, own link per recipient, queued only b
   const outbox = fs.readFileSync(new URL('../supabase/functions/email-outbox/index.ts', import.meta.url), 'utf8');
   assert.ok(outbox.includes('row.template_key === "ipfx_phone_early_access" && !/^https:') && outbox.includes('trading') && outbox.includes('phone=1&ea=[0-9a-f]{64}$/.test(String(vars.early_access_url'), 'outbox refuses the email without the recipient own link');
 });
+
+test('phone-ready email: marketing, registered in the outbox, queued once per confirmed account by the approved script, no partner name', () => {
+  assert.equal(isMarketing('ipfx_phone_ready'), true);
+  const sql = fs.readFileSync(new URL('../supabase/migrations/20261203020000_phone_ready_email.sql', import.meta.url), 'utf8');
+  assert.doesNotMatch(sql, /insert into public\.email_events/, 'the template migration never queues anything');
+  assert.match(sql, /\{\{unsubscribe_link\}\}/); assert.match(sql, /href="https:\/\/ipfxcapital\.com\/trading\.html"/);
+  assert.doesNotMatch(sql, /—|E8|tradelocker/i);
+  const links = [...sql.matchAll(/https?:\/\/[^\s"')<]+/g)].map((m) => m[0]);
+  assert.ok(links.every((u) => u.startsWith('https://ipfxcapital.com/trading.html')), 'only the IPFX Markets link: ' + links.join(', '));
+  const q = fs.readFileSync(new URL('../scripts/campaigns/phone-ready-queue.sql', import.meta.url), 'utf8');
+  assert.match(q, /u\.email_confirmed_at is not null/);
+  assert.match(q, /not exists \(select 1 from public\.email_suppressions s where s\.email = lower\(trim\(u\.email\)\)\)/);
+  assert.match(q, /e\.template_key = 'ipfx_phone_ready'/);
+  const outbox = fs.readFileSync(new URL('../supabase/functions/email-outbox/index.ts', import.meta.url), 'utf8');
+  assert.ok(/const TEMPLATES = \[[^\]]*"ipfx_phone_ready"/.test(outbox), 'the outbox only sends registered templates');
+});
