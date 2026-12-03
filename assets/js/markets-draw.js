@@ -31,10 +31,13 @@
   try { opts = { ...opts, ...JSON.parse(localStorage.getItem(OPT_KEY) || '{}') }; } catch (_) {}
   const saveOpts = () => { try { localStorage.setItem(OPT_KEY, JSON.stringify(opts)); } catch (_) {} };
 
-  let folded = false;
-  try { folded = localStorage.getItem(FOLD_KEY) === '1'; } catch (_) {}
+  // Slid away (3 Dec 2026): '1' = hidden, '0' = the trader opened it, nothing stored = hidden on a landscape phone
+  // (the screen is short there and the strip covered the chart) and open otherwise.
+  const landscape = () => { try { return window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches; } catch (_) { return false; } };
+  let folded = false, foldChosen = false;
+  try { const v = localStorage.getItem(FOLD_KEY); foldChosen = v === '0' || v === '1'; folded = v === '1' || (!foldChosen && landscape()); } catch (_) {}
   let tool = 'cursor', drawings = [], symbol = null, selected = null, draft = null, measure = null;
-  let col = null, svg = null, pad = null, hookedChart = null;
+  let col = null, tabBtn = null, svg = null, pad = null, hookedChart = null;
 
   const phone = () => document.documentElement.classList.contains('phone');
   const chartObj = () => (typeof ipfxChart !== 'undefined' ? ipfxChart : null);
@@ -225,18 +228,21 @@
     syncToggles(); render();
   }
   function setFolded(on) {
-    folded = !!on;
-    try { if (folded) localStorage.setItem(FOLD_KEY, '1'); else localStorage.removeItem(FOLD_KEY); } catch (_) {}
+    folded = !!on; foldChosen = true;
+    try { localStorage.setItem(FOLD_KEY, folded ? '1' : '0'); } catch (_) {}
     if (folded && tool !== 'cursor') setTool('cursor');
     syncFold();
   }
   function syncFold() {
     if (!col) return;
     col.classList.toggle('folded', folded);
-    const f = col.querySelector('[data-act="fold"]');
+    col.toggleAttribute('inert', folded);
+    const f = tabBtn; if (!f) return;
+    f.classList.toggle('folded', folded);
     f.setAttribute('aria-expanded', String(!folded));
     f.setAttribute('aria-label', folded ? 'Show drawing tools' : 'Hide drawing tools');
     f.title = folded ? 'Show drawing tools' : 'Hide drawing tools';
+    f.innerHTML = svgIcon(folded ? FOLD_ICON : '<path d="M15 6l-6 6 6 6"/>');
   }
   function syncToggles() {
     if (!col) return;
@@ -250,30 +256,40 @@
     const box = container(); if (!box || document.getElementById('drawCol')) return !!box;
     col = document.createElement('div'); col.id = 'drawCol'; col.className = 'draw-col ph-only';
     col.setAttribute('role', 'toolbar'); col.setAttribute('aria-label', 'Drawing tools'); col.setAttribute('aria-orientation', 'vertical');
-    col.innerHTML = `<button type="button" data-act="fold" aria-expanded="true">${svgIcon(FOLD_ICON)}</button><span class="draw-sep draw-fold-sep" aria-hidden="true"></span>`
-      + TOOLS.map(([id, label, ic]) => `<button type="button" data-tool="${id}" title="${label}" aria-label="${label}" aria-pressed="${id === 'cursor'}">${svgIcon(ic)}</button>`).join('')
+    col.innerHTML = TOOLS.map(([id, label, ic]) => `<button type="button" data-tool="${id}" title="${label}" aria-label="${label}" aria-pressed="${id === 'cursor'}">${svgIcon(ic)}</button>`).join('')
       + '<span class="draw-sep" aria-hidden="true"></span>'
       + TOGGLES.map(([id, label, ic]) => `<button type="button" data-toggle="${id}" title="${label}" aria-label="${label}" aria-pressed="false">${svgIcon(ic)}</button>`).join('');
     col.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.act === 'fold') setFolded(!folded);
-      else if (b.dataset.tool) setTool(b.dataset.tool === tool && tool !== 'cursor' ? 'cursor' : b.dataset.tool);
+      if (b.dataset.tool) setTool(b.dataset.tool === tool && tool !== 'cursor' ? 'cursor' : b.dataset.tool);
       else if (b.dataset.toggle) toggle(b.dataset.toggle);
     });
     svg = document.createElementNS(NS, 'svg'); svg.id = 'drawSvg'; svg.setAttribute('class', 'draw-svg ph-only'); svg.setAttribute('aria-hidden', 'true');
     pad = document.createElement('div'); pad.id = 'drawPad'; pad.className = 'draw-pad ph-only'; pad.hidden = true;
     pad.addEventListener('pointerdown', onDown); pad.addEventListener('pointermove', onMove); pad.addEventListener('pointerup', onUp);
     pad.addEventListener('pointercancel', () => { draft = null; down = null; render(); });
-    box.appendChild(svg); box.appendChild(pad); box.appendChild(col);
+    // The edge tab slides the strip in and out; it stays on the chart's left edge when the strip is away.
+    tabBtn = document.createElement('button'); tabBtn.type = 'button'; tabBtn.id = 'drawTab'; tabBtn.className = 'draw-tab ph-only'; tabBtn.dataset.act = 'fold';
+    tabBtn.addEventListener('click', () => setFolded(!folded));
+    box.appendChild(svg); box.appendChild(pad); box.appendChild(col); box.appendChild(tabBtn);
     const st = document.createElement('style'); st.id = 'drawStyle';
-    st.textContent = 'html:not(.phone) .draw-col,html:not(.phone) .draw-svg,html:not(.phone) .draw-pad{display:none!important}'
+    st.textContent = 'html:not(.phone) .draw-col,html:not(.phone) .draw-tab,html:not(.phone) .draw-svg,html:not(.phone) .draw-pad{display:none!important}'
       + '.draw-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;font-family:var(--font-ui,Inter,system-ui,sans-serif)}'
       + '.draw-pad{position:absolute;inset:0;z-index:6;touch-action:none;cursor:crosshair}.draw-pad[hidden]{display:none}'
       // Kept inside the chart: never taller than the chart (it scrolls instead), so it cannot cover the ticket or the tab bar.
       + '.draw-col{position:absolute;left:max(4px,env(safe-area-inset-left,0px));top:38px;z-index:7;display:flex;flex-direction:column;gap:2px;padding:3px;border-radius:10px;background:rgba(14,14,17,.82);backdrop-filter:blur(6px);'
       + 'max-height:calc(100% - 46px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}'
       + '.draw-col::-webkit-scrollbar{display:none}.draw-col>*{flex-shrink:0}'
-      + '.draw-col.folded>*:not([data-act="fold"]){display:none}'
+      // Slides off to the left (and stops catching taps) when folded.
+      + '.draw-col{transition:transform .22s ease,opacity .22s ease,visibility 0s}'
+      + '.draw-col.folded{transform:translateX(calc(-100% - 8px));opacity:0;visibility:hidden;pointer-events:none;transition:transform .22s ease,opacity .22s ease,visibility 0s .22s}'
+      + '.draw-tab{position:absolute;left:calc(max(4px,env(safe-area-inset-left,0px)) + 40px);top:38px;z-index:8;width:22px;height:40px;padding:0;display:grid;place-items:center;border:0;border-radius:0 10px 10px 0;'
+      + 'background:rgba(14,14,17,.82);color:#a1a1aa;cursor:pointer;transition:left .22s ease,opacity .22s ease}'
+      + '.draw-tab svg{width:16px;height:16px}'
+      + '.draw-tab.folded{left:0;opacity:.7}'
+      + '.draw-tab:focus-visible{outline:2px solid #93c5fd;outline-offset:1px}'
+      + 'body.light .draw-tab{background:rgba(255,255,255,.9);color:#52525b}'
+      + '@media (prefers-reduced-motion:reduce){.draw-col,.draw-tab{transition:none!important}}'
       + '.draw-col button{position:relative;width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:#a1a1aa;cursor:pointer}'
       + '.draw-col button svg{width:19px;height:19px}'
       + '.draw-col button[aria-pressed="true"]{background:rgba(56,97,246,.22);color:#9db4ff}'
@@ -283,6 +299,8 @@
       + 'body.light .draw-col{background:rgba(255,255,255,.9)}body.light .draw-col button{color:#52525b}';
     document.head.appendChild(st);
     syncToggles(); syncFold();
+    // Until the trader picks for themselves, follow the phone's orientation: away when on its side, open upright.
+    try { window.matchMedia('(orientation: landscape) and (max-height: 520px)').addEventListener('change', () => { if (!foldChosen) { folded = landscape(); syncFold(); } }); } catch (_) {}
     return true;
   }
 

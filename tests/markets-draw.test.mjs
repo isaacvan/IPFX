@@ -24,9 +24,11 @@ test('every tool in the column is present', () => {
 test('the drawing layer never places, changes or closes orders', () => {
   assert.doesNotMatch(draw, /placeOrder|engineCall|qtPlace|closePosition|\.click\(\)/);
 });
-test('the column stays inside the chart (it scrolls instead of covering the ticket) and folds to one button', () => {
+test('the column stays inside the chart (it scrolls instead of covering the ticket) and slides away behind an edge tab', () => {
   assert.match(draw, /max-height:calc\(100% - 46px\);overflow-x:hidden;overflow-y:auto/);
   assert.match(draw, /const FOLD_KEY = 'ipfx-draw-folded';/);
-  assert.match(draw, /try \{ folded = localStorage\.getItem\(FOLD_KEY\) === '1'; \} catch \(_\) \{\}/);
-  assert.match(draw, /\.draw-col\.folded>\*:not\(\[data-act="fold"\]\)\{display:none\}/);
+  assert.match(draw, /folded = v === '1' \|\| \(!foldChosen && landscape\(\)\)/);
+  assert.match(draw, /localStorage\.setItem\(FOLD_KEY, folded \? '1' : '0'\)/);
+  assert.match(draw, /\.draw-col\.folded\{transform:translateX\(calc\(-100% - 8px\)\);opacity:0;visibility:hidden;pointer-events:none/);
+  assert.match(draw, /tabBtn\.id = 'drawTab'/);
 });
