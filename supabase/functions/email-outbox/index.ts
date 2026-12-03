@@ -136,8 +136,18 @@ Deno.serve(async (req) => {
           skipped++;continue;
         }
       }
+      if (row.template_key === "ipfx_phone_ready") {
+        // Full-page news email (Dec 2026): first name in the subject and greeting, and a working unsubscribe link.
+        vars.first_name = name.trim().split(/\s+/)[0];
+        let ok = false;
+        try { ok = new URL(String(vars.unsubscribe_link ?? "")).protocol === "https:"; } catch { ok = false; }
+        if (!ok) {
+          await db.from("email_events").update({status:"skipped",error_message:"Phone-ready email needs the recipient's https unsubscribe link"}).eq("id",row.id);
+          skipped++;continue;
+        }
+      }
       const subject = render(tmpl.subject, vars);
-      const html = row.template_key === "infinity_v2_launch" || row.template_key === "infinity_comeback" || row.template_key === "infinity_v3_launch" ? render(tmpl.body_html,vars,true) : emailShell(subject, tmpl.preheader, render(tmpl.body_html, vars, true));
+      const html = row.template_key === "infinity_v2_launch" || row.template_key === "infinity_comeback" || row.template_key === "infinity_v3_launch" || row.template_key === "ipfx_phone_ready" ? render(tmpl.body_html,vars,true) : emailShell(subject, tmpl.preheader, render(tmpl.body_html, vars, true));
       const text = render(tmpl.body_text, vars);
       const result = await sendEmail({
         from: env.EMAIL_FROM ?? "IPFX Capital <enquiries@ipfxcapital.com>",

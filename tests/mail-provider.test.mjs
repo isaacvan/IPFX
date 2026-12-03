@@ -150,8 +150,10 @@ test('phone early-access email: marketing, own link per recipient, queued only b
 
 test('phone-ready email: marketing, registered in the outbox, queued once per confirmed account by the approved script, no partner name', () => {
   assert.equal(isMarketing('ipfx_phone_ready'), true);
-  const sql = fs.readFileSync(new URL('../supabase/migrations/20261203020000_phone_ready_email.sql', import.meta.url), 'utf8');
+  const sql = fs.readFileSync(new URL('../supabase/migrations/20261203030000_phone_ready_email_redesign.sql', import.meta.url), 'utf8');
   assert.doesNotMatch(sql, /insert into public\.email_events/, 'the template migration never queues anything');
+  assert.match(sql, /<!doctype html>/, 'full-page design, like the launch email');
+  assert.match(sql, /\{\{first_name\}\}/);
   assert.match(sql, /\{\{unsubscribe_link\}\}/); assert.match(sql, /href="https:\/\/ipfxcapital\.com\/trading\.html"/);
   assert.doesNotMatch(sql, /—|E8|tradelocker/i);
   const links = [...sql.matchAll(/https?:\/\/[^\s"')<]+/g)].map((m) => m[0]);
@@ -162,4 +164,6 @@ test('phone-ready email: marketing, registered in the outbox, queued once per co
   assert.match(q, /e\.template_key = 'ipfx_phone_ready'/);
   const outbox = fs.readFileSync(new URL('../supabase/functions/email-outbox/index.ts', import.meta.url), 'utf8');
   assert.ok(/const TEMPLATES = \[[^\]]*"ipfx_phone_ready"/.test(outbox), 'the outbox only sends registered templates');
+  assert.match(outbox, /row\.template_key === "ipfx_phone_ready" \? render\(tmpl\.body_html,vars,true\)|row\.template_key === "ipfx_phone_ready" \? render/, 'sent as a full page, without the shell');
+  assert.match(outbox, /if \(row\.template_key === "ipfx_phone_ready"\) \{[^]*?vars\.first_name = name\.trim\(\)\.split/, 'fills first_name');
 });
