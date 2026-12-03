@@ -74,8 +74,8 @@ test('app manifest and icons for iPhone and Android', () => {
   assert.ok(fs.existsSync(new URL('assets/images/app/apple-touch-icon.png', root)));
 });
 
-test('early access: on ipfxcapital.com only the listed accounts get the phone version', () => {
-  assert.match(js, /const RELEASED_TO_EVERYONE = false;/);
+test('release: the phone version is on for everyone; the early-access list and claim links stay as a fallback', () => {
+  assert.match(js, /const RELEASED_TO_EVERYONE = true;/, 'released to everyone on 3 Dec 2026');
   assert.match(js, /const EARLY_ACCESS_ACCOUNTS = \['f77286ef-8b51-47f3-b6b7-a62f541a4239'\]; \/\/ paulade491/);
   assert.match(js, /if \(!\/\(\^\|\\.\)ipfxcapital\\.com\$\/i\.test\(location\.hostname\)\) return true;/);
   assert.match(js, /if \(EARLY_ACCESS_ACCOUNTS\.includes\(signedInAccountId\(\)\)\) \{ remember\(true\); return true; \}/);

@@ -10,7 +10,7 @@
   // On ipfxcapital.com the phone version is switched on only for the accounts listed here (the owner's account first),
   // so every other trader keeps today's site until it is released to all. Set RELEASED_TO_EVERYONE to true for that.
   // Local previews, the Wi-Fi preview and the IPFX app always show it.
-  const RELEASED_TO_EVERYONE = false;
+  const RELEASED_TO_EVERYONE = true;
   const EARLY_ACCESS_ACCOUNTS = ['f77286ef-8b51-47f3-b6b7-a62f541a4239']; // paulade491
   const SB_AUTH_KEY = 'sb-agulweemteoeagscmppy-auth-token';
   function signedInAccountId() {
