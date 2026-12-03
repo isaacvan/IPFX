@@ -6424,6 +6424,10 @@ function ticketPollDue(){
 let lastPushedQuoteAt=0;
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden||!hasSession())return;
+  // Back from the background: the hub link is usually dead. Reconnect right away (a little spread so a whole
+  // crowd of phones waking together doesn't hit at the same instant) instead of waiting out an old retry delay.
+  hubBackoff=1000;hubRetryAt=Date.now()+Math.random()*1000;
+  if(hubWs&&Date.now()-hubLastMsg>6000)hubDrop();
   lastTicketPoll=0;pollTicketPrice();
   if(!engineBusy)engineCall({action:'state'});
   if(typeof pollWatchlist==='function')pollWatchlist();
@@ -6433,15 +6437,27 @@ document.addEventListener('visibilitychange',()=>{
 // watchlist poll stand down; if it drops, everything below carries on exactly as before. The hub also watches
 // open positions tick by tick: only when it reports that watcher active ('risk') do this page's own checks relax.
 const HUB_WS='wss://hub.ipfxcapital.com/ws';
-let hubWs=null,hubOk=false,hubRisk=false,hubLastMsg=0,hubBackoff=1000,hubConnecting=false,hubSubsKey='',hubRetryAt=0,hubAcctPush=false;
+let hubWs=null,hubOk=false,hubRisk=false,hubLastMsg=0,hubBackoff=1000,hubConnecting=false,hubSubsKey='',hubRetryAt=0,hubAcctPush=false,hubWsAt=0;
+// 3 Dec 2026: a hub socket that goes silent (a phone that slept, Wi-Fi to mobile data) is dropped and reopened at once.
+// Before, the page kept the dead socket until the browser noticed (minutes) and polled Supabase the whole time. The hub
+// sends a heartbeat every 5 s, so 15 s of silence is a dead link. On return to the page the old retry delay is cleared.
+function hubDrop(){
+  const ws=hubWs;hubOk=false;hubRisk=false;hubAcctPush=false;hubWs=null;hubSubsKey='';
+  if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close();}catch(_){}}
+}
+function hubCheckStale(){
+  if(hubWs&&!hubConnecting&&Date.now()-Math.max(hubLastMsg,hubWsAt)>15000){hubDrop();hubRetryAt=Date.now()+300+Math.random()*1200;}
+}
 async function connectHub(){
+  hubCheckStale();
   if(hubConnecting||hubWs||!hasSession()||pollsPaused()||Date.now()<hubRetryAt||typeof WebSocket==='undefined')return;
   hubConnecting=true;
   try{
     const tok=await freshToken();if(!tok)return;
-    const ws=new WebSocket(HUB_WS);hubWs=ws;
+    const ws=new WebSocket(HUB_WS);hubWs=ws;hubWsAt=Date.now();
     ws.onopen=()=>{ws.send(JSON.stringify({t:'auth',token:tok}));};
     ws.onmessage=(ev)=>{
+      if(hubWs!==ws)return;
       let m;try{m=JSON.parse(ev.data);}catch(_){return;}
       hubLastMsg=Date.now();
       if(m.t==='auth'){hubOk=m.ok===true;hubRisk=hubOk&&m.risk==='active'&&m.rk===true;hubAcctPush=hubOk&&m.acct===true;if(hubOk){hubBackoff=1000;hubSubsKey='';syncHubSubs();}}
@@ -6449,7 +6465,7 @@ async function connectHub(){
       else if(m.t==='hb'){hubRisk=m.risk==='active'&&m.rk===true&&m.feed!=null&&m.feed<5000;}
       else if(m.t==='q'&&Array.isArray(m.q)){for(const p of m.q)onHubQuote(p);}
     };
-    ws.onclose=()=>{hubOk=false;hubRisk=false;hubAcctPush=false;hubWs=null;hubRetryAt=Date.now()+hubBackoff;hubBackoff=Math.min(60000,hubBackoff*2);};
+    ws.onclose=()=>{if(hubWs!==ws)return;hubOk=false;hubRisk=false;hubAcctPush=false;hubWs=null;hubRetryAt=Date.now()+hubBackoff;hubBackoff=Math.min(60000,hubBackoff*2);};
     ws.onerror=()=>{};
   }catch(_){hubWs=null;hubRetryAt=Date.now()+hubBackoff;hubBackoff=Math.min(60000,hubBackoff*2);}
   finally{hubConnecting=false;}
