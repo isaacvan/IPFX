@@ -61,7 +61,7 @@ test('Queues sends the same admin-console actions and fields as the Operations p
   assert.match(q, /application_decide', \{ application_id: id, status: 'approved' \}/);
   assert.match(q, /payout_mark_paid', \{ payout_id: id, external_reference: String\(v\.ref\)\.trim\(\) \}/);
   assert.match(q, /payout_void', \{ payout_id: id, reason: String\(v\.reason\)\.trim\(\) \}/);
-  assert.match(q, /set_kyc_status', \{ user_id: user, status: 'rejected', note: String\(v\.note\)\.trim\(\) \}/);
+  assert.match(q, /set_kyc_status', \{ user_id: userId, status: 'rejected', note \}/);
   assert.match(q, /trade_safety_mark', \{ flag_id: id, status: b\.dataset\.st \}/);
   // Identity documents: the tab opens first (popup blockers), then the one-time link; no link is prefetched.
   assert.match(q, /window\.open\('about:blank', '_blank'\)/);

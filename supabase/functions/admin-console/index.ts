@@ -1096,6 +1096,26 @@ Deno.serve(async (req) => {
     if (!target_user || !["unverified", "pending", "verified", "rejected"].includes(status)) return err("bad kyc status");
     const note = body.note ? String(body.note).slice(0, 300) : null;
     await logAdmin("set_kyc_status", { targetUser: target_user, detail: { status, note } });
+    // Applications are approved automatically and the documents are checked afterwards, so this is the "stop" lever:
+    // rejecting the identity check stops the trader's challenge accounts at once (no new trades), and verifying it
+    // later gives back exactly the accounts this stopped. Practice accounts have status "demo", so are never matched.
+    // The accounts are changed first: if that fails the check stays where it is (still in the queue) and nobody is emailed.
+    let stopped = 0, restored = 0;
+    const changedAt = new Date().toISOString();
+    if (status === "rejected") {
+      const { data: rows, error: stopError } = await db.from("trading_accounts").update({
+        access_revoked_at: changedAt, access_revoked_reason: IDENTITY_STOP_REASON, updated_at: changedAt,
+      }).eq("user_id", target_user).eq("status", "active").is("access_revoked_at", null).select("id");
+      if (stopError) return err("The account could not be stopped, so nothing was rejected. Please try again.", 500);
+      stopped = rows?.length ?? 0;
+    } else if (status === "verified") {
+      const { data: rows, error: restoreError } = await db.from("trading_accounts").update({
+        access_revoked_at: null, access_revoked_reason: null, updated_at: changedAt,
+      }).eq("user_id", target_user).eq("access_revoked_reason", IDENTITY_STOP_REASON).select("id");
+      if (restoreError) return err("The stopped account could not be restored, so nothing was verified. Please try again.", 500);
+      restored = rows?.length ?? 0;
+    }
+    if (stopped || restored) await logAdmin("identity_check_account_access", { targetUser: target_user, detail: { status, stopped, restored } });
     const { error } = await db.from("trader_kyc").upsert({
       user_id: target_user, status, note,
       verified_by: status === "verified" ? user.id : null,
@@ -1103,23 +1123,6 @@ Deno.serve(async (req) => {
       updated_at: new Date().toISOString(),
     });
     if (error) return err("could not update KYC status", 500);
-    // Applications are approved automatically and the documents are checked afterwards, so this is the "stop" lever:
-    // rejecting the identity check stops the trader's challenge accounts at once (no new trades), and verifying it
-    // later gives back exactly the accounts this stopped. Practice accounts are left alone.
-    let stopped = 0, restored = 0;
-    const changedAt = new Date().toISOString();
-    if (status === "rejected") {
-      const { data: rows } = await db.from("trading_accounts").update({
-        access_revoked_at: changedAt, access_revoked_reason: IDENTITY_STOP_REASON, updated_at: changedAt,
-      }).eq("user_id", target_user).eq("is_demo", false).eq("status", "active").is("access_revoked_at", null).select("id");
-      stopped = rows?.length ?? 0;
-    } else if (status === "verified") {
-      const { data: rows } = await db.from("trading_accounts").update({
-        access_revoked_at: null, access_revoked_reason: null, updated_at: changedAt,
-      }).eq("user_id", target_user).eq("access_revoked_reason", IDENTITY_STOP_REASON).select("id");
-      restored = rows?.length ?? 0;
-    }
-    if (stopped || restored) await logAdmin("identity_check_account_access", { targetUser: target_user, detail: { status, stopped, restored } });
     if (status === "verified") await sendLifecycleEmail(db, "kyc_approved", target_user, {});
     if (status === "rejected") await sendLifecycleEmail(db, "kyc_rejected", target_user, { note: note ?? "The documents could not be read or did not match your profile." });
     return json({ ok: true, accounts_stopped: stopped, accounts_restored: restored });
@@ -2126,9 +2129,10 @@ Deno.serve(async (req) => {
     // Applications are approved automatically, so some of these traders are already trading: those are checked first.
     const tradingUsers = new Set<string>();
     for (let i = 0; i < pendingRows.length; i += 200) {
-      const { data: live } = await db.from("trading_accounts").select("user_id")
+      const { data: live, error: liveError } = await db.from("trading_accounts").select("user_id")
         .in("user_id", pendingRows.slice(i, i + 200).map((r: { user_id: string }) => r.user_id))
-        .eq("is_demo", false).eq("status", "active").is("access_revoked_at", null);
+        .eq("status", "active").is("access_revoked_at", null);
+      if (liveError) return err("Could not check which of these traders are already trading. Please try again.", 503);
       for (const a of live ?? []) tradingUsers.add(a.user_id);
     }
     for (let i = 0; i < pendingRows.length; i += 8) {

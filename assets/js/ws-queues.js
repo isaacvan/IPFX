@@ -75,6 +75,160 @@
     if (done) { T.toast(`Approved ${done.approved}${done.failed ? `, ${done.failed} failed (${done.firstError})` : ''}.`, done.failed > 0); data.applications = null; load(); }
   }
 
+  // ---- identity checks: reject (list and review screen share this) ----
+  const rejectKyc = (userId) => T.sheet({
+    title: 'Reject identity check?',
+    text: 'The trader is emailed this reason so they can fix it. If they have an active challenge account it is stopped until you verify them. Open trades are not closed.',
+    fields: [{ id: 'note', label: 'Reason shown to the trader', placeholder: 'e.g. The photo is blurry' }], confirm: 'Reject', danger: true,
+    onSubmit: async (v) => { const note = String(v.note || '').trim(); if (!note) throw new Error('Write the reason the trader will see.'); return T.admin('set_kyc_status', { user_id: userId, status: 'rejected', note }); },
+  });
+  const rejectedText = (r) => 'Rejected — trader emailed. ' + (r?.accounts_stopped ? `${r.accounts_stopped} account${r.accounts_stopped === 1 ? '' : 's'} stopped.` : 'They had no active account to stop.');
+
+  // ---- Review one by one: one trader's typed details and documents on screen, then Verify, Reject or Skip ----
+  // Uses the same owner-only, logged and rate-limited actions as the list. Nothing is decided without a button press,
+  // nothing is loaded ahead for traders who are not on screen, and Verify stays off until the details and ID are showing.
+  const DOC_ORDER = ['id_front', 'id_back', 'passport', 'proof_of_address', 'selfie'];
+  const docRank = (t) => { const i = DOC_ORDER.indexOf(t); return i < 0 ? DOC_ORDER.length : i; };
+  const latestDocs = (list) => { const m = new Map(); for (const d of list || []) if (!m.has(d.doc_type)) m.set(d.doc_type, d); return [...m.values()].sort((x, y) => docRank(x.doc_type) - docRank(y.doc_type)); };
+  const docKind = (url) => { const p = String(url).split('?')[0].toLowerCase(); return /\.(jpe?g|png|webp|gif)$/.test(p) ? 'image' : p.endsWith('.pdf') ? 'pdf' : 'file'; };
+  const ageFrom = (dob, now = new Date()) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dob || '')); if (!m) return null; let a = now.getUTCFullYear() - +m[1]; if (now.getUTCMonth() + 1 < +m[2] || (now.getUTCMonth() + 1 === +m[2] && now.getUTCDate() < +m[3])) a--; return a; };
+  const isIdDoc = (d) => d.type === 'id_front' || d.type === 'passport';
+  const canVerify = (cur) => !!cur && !!cur.details && !cur.docs.some((d) => d.state === 'loading') && cur.docs.some((d) => isIdDoc(d) && d.state === 'shown');
+  const whyNot = (cur) => !cur ? '' : cur.detailsError ? 'Verify is off because the typed details could not be shown.' : !cur.docs.some(isIdDoc) ? 'Verify is off: there is no photo of the front of an ID.' : !cur.details || cur.docs.some((d) => d.state === 'loading') ? 'Loading… Verify turns on once the details and ID are on screen.' : canVerify(cur) ? '' : 'Verify is off until the front of the ID is on screen (open the file if it cannot be shown here).';
+  let rv = null;
+
+  const rvStyles = () => {
+    if ($('kycRvCss')) return;
+    const c = document.createElement('style'); c.id = 'kycRvCss';
+    c.textContent = '.kyc-rv{position:fixed;inset:0;z-index:35;background:var(--pane);color:var(--ink);display:flex;flex-direction:column}'
+      + '.kyc-rv header,.kyc-rv footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 22px;border-bottom:.5px solid var(--hair)}'
+      + '.kyc-rv footer{border-bottom:0;border-top:.5px solid var(--hair);justify-content:flex-end}.kyc-rv footer .why{margin-right:auto;font-size:12.5px;color:var(--ink2)}'
+      + '.kyc-rv .rv-body{flex:1;overflow:auto;padding:18px 22px}.kyc-rv .rv-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0 18px}'
+      + '.kyc-rv .rv-facts div{border:.5px solid var(--hair);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}.kyc-rv .rv-facts small{display:block;color:var(--ink2);margin-bottom:3px}'
+      + '.kyc-rv .rv-docs{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:start}'
+      + '.kyc-rv figure{margin:0;border:.5px solid var(--hair);border-radius:12px;padding:10px}.kyc-rv figure.big{grid-column:1/-1}'
+      + '.kyc-rv figcaption{font-weight:600;font-size:12.5px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}'
+      + '.kyc-rv img{display:block;width:100%;height:340px;object-fit:contain;cursor:zoom-in}.kyc-rv figure.big img{height:auto;max-height:none;cursor:zoom-out}'
+      + '.kyc-rv iframe{width:100%;height:420px;border:0;background:#fff}.kyc-rv .rv-note{padding:40px 8px;text-align:center;color:var(--ink2)}';
+    document.head.appendChild(c);
+  };
+
+  function rvOpen() {
+    if (rv || !data.kyc?.length) return;
+    rvStyles();
+    const el = document.createElement('div'); el.className = 'kyc-rv'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Review identity checks');
+    el.addEventListener('click', rvClick); document.body.appendChild(el); document.body.style.overflow = 'hidden'; document.addEventListener('keydown', rvKey);
+    rv = { el, list: data.kyc.slice(), i: 0, seq: 0, verified: 0, rejected: 0, busy: false, cur: null };
+    rvShow();
+  }
+  function rvClose() { if (!rv) return; rv.el.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', rvKey); rv = null; load(); }
+  function rvKey(e) { if (e.key === 'Escape' && !document.querySelector('.os-scrim')) rvClose(); }
+
+  function rvButtons() {
+    if (!rv) return; const f = rv.el.querySelector('footer'); if (!f || !rv.cur) return;
+    f.querySelector('.why').textContent = whyNot(rv.cur);
+    f.querySelector('[data-rv="prev"]').disabled = rv.busy || rv.i === 0;
+    f.querySelector('[data-rv="skip"]').disabled = rv.busy;
+    f.querySelector('[data-rv="reject"]').disabled = rv.busy;
+    f.querySelector('[data-rv="verify"]').disabled = rv.busy || !canVerify(rv.cur);
+  }
+  function rvDetails() {
+    const box = rv.el.querySelector('.rv-facts'), cur = rv.cur, f = cur.details;
+    if (cur.detailsError) { box.innerHTML = `<div class="bad">${esc(cur.detailsError)}</div>`; return; }
+    if (!f) { box.innerHTML = '<div>Loading details…</div>'; return; }
+    const age = ageFrom(f.date_of_birth);
+    const fact = (label, value, bad) => `<div><small>${esc(label)}</small><b${bad ? ' class="bad"' : ''}>${esc(value || '—')}</b></div>`;
+    box.innerHTML = fact('Full legal name', [f.legal_first_name, f.legal_middle_names, f.legal_last_name].filter(Boolean).join(' '))
+      + fact('Date of birth', f.date_of_birth ? `${f.date_of_birth}${age == null ? '' : ' · age ' + age}` : '', age != null && age < 18)
+      + fact('Address', [f.address_line_1, f.address_line_2, f.city, f.region, f.postal_code, f.country_code].filter(Boolean).join(', '))
+      + fact('Nationality', f.nationality_code) + fact('Phone', f.phone_e164);
+  }
+  function rvFill(cur, d) {
+    if (!rv || rv.cur !== cur) return;
+    const fig = rv.el.querySelector(`figure[data-doc="${d.id}"]`); if (!fig) return;
+    const body = fig.querySelector('.rv-slot');
+    const openBtn = `<button class="btn sm" type="button" data-rv="open" data-id="${esc(d.id)}">Open in new tab</button>`;
+    if (d.state === 'error') body.innerHTML = `<div class="rv-note">${esc(d.error || 'Could not load this document.')}<br><br><button class="btn sm" type="button" data-rv="retry" data-id="${esc(d.id)}">Try again</button></div>`;
+    else if (d.state === 'waiting') body.innerHTML = '<div class="rv-note">Not loaded.</div>';
+    else if (!d.url) body.innerHTML = '<div class="rv-note">Loading…</div>';
+    else if (d.kind === 'file') body.innerHTML = `<div class="rv-note">This file type cannot be shown here.<br><br>${openBtn}</div>`;
+    else {
+      const node = document.createElement(d.kind === 'pdf' ? 'iframe' : 'img');
+      node.referrerPolicy = 'no-referrer'; if (d.kind === 'pdf') node.title = DOC[d.type] || d.type; else node.alt = DOC[d.type] || d.type;
+      node.addEventListener('load', () => { d.state = 'shown'; rvButtons(); });
+      node.addEventListener('error', () => { d.state = 'error'; d.error = 'The file did not load.'; rvFill(cur, d); rvButtons(); });
+      node.src = d.url; body.replaceChildren(node);
+      if (d.kind === 'pdf') body.insertAdjacentHTML('beforeend', openBtn);
+    }
+  }
+  async function rvDoc(cur, d) {
+    d.state = 'loading'; d.url = ''; d.error = ''; rvFill(cur, d); rvButtons();
+    try {
+      const r = await T.admin('kyc_document_url', { document_id: d.id });
+      if (!rv || rv.cur !== cur) return;
+      d.url = r.url; d.kind = docKind(r.url); if (d.kind === 'file') d.state = 'file';
+    } catch (e) { if (!rv || rv.cur !== cur) return; d.state = 'error'; d.error = e.message; }
+    rvFill(cur, d); rvButtons();
+  }
+  async function rvShow() {
+    if (!rv) return;
+    const k = rv.list[rv.i], tally = `${rv.verified} verified · ${rv.rejected} rejected this session`;
+    if (!k) {
+      rv.cur = null;
+      rv.el.innerHTML = `<div class="rv-body"><div class="empty">${rv.list.length ? 'You have reached the end of the list. Skipped traders are still waiting.' : 'Nobody else is waiting.'}<br>${tally}<br><br><button class="btn primary" type="button" data-rv="close">Back to the queue</button></div></div>`;
+      return;
+    }
+    const cur = rv.cur = { k, details: null, detailsError: '', docs: latestDocs(k.documents).map((d) => ({ id: d.id, type: d.doc_type, state: 'loading', url: '', kind: '', error: '' })) };
+    rv.el.innerHTML = `<header><b>Trader ${rv.i + 1} of ${rv.list.length}</b><span class="muted">${tally}</span><span style="margin-left:auto"></span><button class="btn sm" type="button" data-rv="close">Close</button></header>
+      <div class="rv-body"><h2 style="margin:0">${name(k)}</h2><div class="muted">${esc(k.email || '')} · submitted ${ukTime(k.submitted_at)}</div>
+        ${k.already_trading ? '<div style="color:#f5b84a;font-weight:700;margin-top:4px">Already trading (approved automatically)</div>' : ''}
+        <div class="rv-facts"></div>
+        <div class="rv-docs">${cur.docs.map((d) => `<figure data-doc="${esc(d.id)}"><figcaption>${esc(DOC[d.type] || d.type)}</figcaption><div class="rv-slot"></div></figure>`).join('') || '<div class="rv-note">No documents were uploaded.</div>'}</div></div>
+      <footer><span class="why"></span><button class="btn" type="button" data-rv="prev">Previous</button><button class="btn" type="button" data-rv="skip">Skip</button><button class="btn danger" type="button" data-rv="reject">Reject…</button><button class="btn primary" type="button" data-rv="verify">Verify and next</button></footer>`;
+    rvDetails(); cur.docs.forEach((d) => rvFill(cur, d)); rvButtons();
+    // Details first: if the viewing limit is reached, no document views are spent.
+    let limited = false;
+    try { const r = await T.admin('kyc_identity_reveal', { user_id: k.user_id }); if (!rv || rv.cur !== cur) return; cur.details = r.identity; }
+    catch (e) { if (!rv || rv.cur !== cur) return; cur.detailsError = e.message; limited = /limit/i.test(e.message); }
+    rvDetails();
+    if (limited) { cur.docs.forEach((d) => { d.state = 'waiting'; rvFill(cur, d); }); rvButtons(); return; }
+    await Promise.all(cur.docs.map((d) => rvDoc(cur, d)));
+    rvButtons();
+  }
+  function rvDecided(userId) {
+    data.kyc = (data.kyc || []).filter((x) => x.user_id !== userId); counts.kyc = data.kyc.length; render();
+    if (!rv) return;
+    rv.list = rv.list.filter((x) => x.user_id !== userId); rv.i = Math.min(rv.i, rv.list.length); rv.busy = false; rvShow();
+  }
+  async function rvClick(e) {
+    if (e.target.tagName === 'IMG') { e.target.closest('figure').classList.toggle('big'); return; }
+    const b = e.target.closest('[data-rv]'); if (!b || b.disabled || !rv) return;
+    const act = b.dataset.rv, cur = rv.cur;
+    if (act === 'close') return rvClose();
+    if (act === 'open' || act === 'retry') {
+      const d = cur?.docs.find((x) => x.id === b.dataset.id); if (!d) return;
+      if (act === 'retry') return rvDoc(cur, d);
+      // A file that cannot be shown here only counts as seen once it has really opened (not when the pop-up was blocked).
+      if (await openDoc(d.id) && d.kind === 'file' && rv && rv.cur === cur) { d.state = 'shown'; rvButtons(); }
+      return;
+    }
+    if (rv.busy) return;
+    if (act === 'prev') { rv.i = Math.max(0, rv.i - 1); return rvShow(); }
+    if (act === 'skip') { rv.i++; return rvShow(); }
+    const userId = cur.k.user_id;
+    if (act === 'verify') {
+      if (!canVerify(cur)) return;
+      rv.busy = true; rvButtons();
+      try { await T.admin('set_kyc_status', { user_id: userId, status: 'verified', note: null }); }
+      catch (x) { T.toast(x.message, true); if (rv) { rv.busy = false; rvButtons(); } return; }
+      if (rv) rv.verified++; T.toast('Identity verified — trader emailed.'); return rvDecided(userId);
+    }
+    if (act === 'reject') {
+      const done = await rejectKyc(userId); if (!done) return;
+      if (rv) rv.rejected++; T.toast(rejectedText(done)); rvDecided(userId);
+    }
+  }
+
   // ---- renderers ----
   function applications() {
     const r = data.applications; if (!r) return '<div class="empty">Loading…</div>';
@@ -102,11 +256,12 @@
   function kyc() {
     const q = data.kyc; if (!q) return '<div class="empty">Loading…</div>';
     if (!q.length) return '<div class="group"><div class="empty">Nobody is waiting for an identity check.</div></div>';
-    return `<div class="group">${q.map((k) => `<div class="item" style="align-items:flex-start"><div class="body">
+    return `<div class="row" style="margin-bottom:12px"><span class="muted" style="font-size:12.5px">${q.length} waiting · ${q.filter((k) => k.already_trading).length} already trading</span><button class="btn sm primary" style="margin-left:auto" type="button" data-act="kycReview">Review one by one</button></div>
+    <div class="group">${q.map((k) => `<div class="item" style="align-items:flex-start"><div class="body">
         <b>${name(k)}</b>${k.already_trading ? '<span style="color:#f5b84a;font-weight:700">Already trading (approved automatically). Check these first.</span>' : ''}<span>${esc(k.email || '')} · submitted ${ukTime(k.submitted_at)}</span><span>${who(k.identity)}</span>
         <div class="row" style="margin-top:8px">${docs(k.documents) || '<span class="muted">No documents</span>'}<button class="btn sm link" type="button" data-act="reveal" data-user="${esc(k.user_id)}">Show full details</button></div></div>
       <div class="trail"><button class="btn sm primary" type="button" data-act="kycYes" data-user="${esc(k.user_id)}">Verify</button><button class="btn sm" type="button" data-act="kycNo" data-user="${esc(k.user_id)}">Reject</button></div></div>`).join('')}</div>
-      <p class="foot">Infinity applications are approved automatically, so traders marked "Already trading" have an account before anyone has seen their documents. Verify them, or Reject to stop the account. A payout always needs a verified identity. Documents open one at a time; each link lasts 60 seconds and every view is logged.</p>`;
+      <p class="foot">Infinity applications are approved automatically, so traders marked "Already trading" have an account before anyone has seen their documents. Verify them, or Reject to stop the account. A payout always needs a verified identity. Each document link lasts 60 seconds and every view is logged. To protect personal data, full details can be shown for 60 traders an hour and 300 a day, and 450 documents a day.</p>`;
   }
 
   function payouts() {
@@ -155,11 +310,14 @@
   // ---- data ----
   async function loadTab(which) {
     if (which === 'applications') { data.applications = await T.admin('application_queue', { status: appStatus, page: appPage }); if (appStatus === 'pending') counts.applications = data.applications.total ?? data.applications.applications.length; }
-    if (which === 'kyc') { data.kyc = (await T.admin('kyc_queue')).queue || []; counts.kyc = data.kyc.length; }
+    if (which === 'kyc') { data.kyc = (await T.admin('kyc_queue')).queue || []; counts.kyc = data.kyc.length; kycAt = Date.now(); }
     if (which === 'feedback') { data.feedback = await T.admin('feedback_list', { status: fbStatus, page_size: 100 }); counts.feedback = data.feedback.counts?.new ?? 0; }
     if (which === 'flags') { data.flags = await T.admin('trade_safety_review', { status: flagStatus, page_size: 100 }); if (flagStatus === 'open') counts.flags = data.flags.flags.length; }
   }
-  async function load() {
+  // Building the identity list takes several lookups and a log entry for every waiting trader, so the automatic refresh
+  // rebuilds it at most every 5 minutes. Refresh, or deciding on a trader, rebuilds it at once.
+  let kycAt = 0;
+  async function load(auto) {
     try {
       // Cheap counts first (no personal data); the open tab loads its full list.
       const [ov, fb, fl] = await Promise.all([
@@ -172,7 +330,7 @@
       if (ov.queue_counts && tab !== 'kyc') counts.kyc = ov.queue_counts.kyc_pending ?? counts.kyc;   // Identity checks shows its number without being opened
       if (fb) counts.feedback = fb.counts?.new ?? 0;
       if (fl) counts.flags = fl.flags.length;
-      if (tab !== 'payouts') await loadTab(tab);
+      if (tab !== 'payouts' && !(auto === true && tab === 'kyc' && data.kyc && Date.now() - kycAt < 300000)) await loadTab(tab);
       render();
       T.status('Updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch (e) { T.status(e.message); $('panel').innerHTML = `<div class="banner red">${esc(e.message)}<button class="btn sm" type="button" data-act="retry">Try again</button></div>`; }
@@ -181,10 +339,10 @@
   // ---- actions ----
   async function openDoc(id) {
     const w = window.open('about:blank', '_blank');
-    if (!w) { T.toast('Allow pop-ups for this site to open documents.', true); return; }
+    if (!w) { T.toast('Allow pop-ups for this site to open documents.', true); return false; }
     try { w.document.title = 'Secure document'; w.document.body.textContent = 'Opening secure document…'; } catch (_) { /* cross-origin later */ }
-    try { const r = await T.admin('kyc_document_url', { document_id: id }); try { w.opener = null; } catch (_) {} w.location.replace(r.url); }
-    catch (e) { try { w.close(); } catch (_) {} T.toast(e.message, true); }
+    try { const r = await T.admin('kyc_document_url', { document_id: id }); try { w.opener = null; } catch (_) {} w.location.replace(r.url); return true; }
+    catch (e) { try { w.close(); } catch (_) {} T.toast(e.message, true); return false; }
   }
   async function reveal(userId) {
     try {
@@ -211,7 +369,8 @@
       case 'appYes': if (await T.sheet({ title: 'Approve this application?', text: 'The trader gets their Infinity account and can start trading.', confirm: 'Approve', onSubmit: () => T.admin('application_decide', { application_id: id, status: 'approved' }) })) { T.toast('Approved.'); data.applications = null; load(); } break;
       case 'appNo': if (await T.sheet({ title: 'Deny this application?', fields: [{ id: 'note', label: 'Reason (optional, kept on record)', optional: true }], confirm: 'Deny', danger: true, onSubmit: (v) => T.admin('application_decide', { application_id: id, status: 'denied', note: v.note || null }) })) { T.toast('Denied.'); data.applications = null; load(); } break;
       case 'kycYes': act(() => T.admin('set_kyc_status', { user_id: user, status: 'verified', note: null }), 'Identity verified.'); break;
-      case 'kycNo': if (await T.sheet({ title: 'Reject identity check?', text: 'The trader is emailed this reason so they can fix it. If they are already trading, their challenge account is stopped until you verify them.', fields: [{ id: 'note', label: 'Reason shown to the trader', placeholder: 'e.g. The photo is blurry' }], confirm: 'Reject', danger: true, onSubmit: (v) => T.admin('set_kyc_status', { user_id: user, status: 'rejected', note: String(v.note).trim() }) })) { T.toast('Rejected — trader emailed.'); data.kyc = null; load(); } break;
+      case 'kycNo': { const done = await rejectKyc(user); if (done) { T.toast(rejectedText(done)); data.kyc = null; load(); } break; }
+      case 'kycReview': rvOpen(); break;
       case 'payApprove': if (await T.sheet({ title: 'Approve this payout?', text: 'This does not send money. Check the trader, amount and identity first.', confirm: 'Approve', onSubmit: () => T.admin('payout_approve', { payout_id: id }) })) { T.toast('Approved for manual payment.'); load(); } break;
       case 'payPaid': if (await T.sheet({ title: 'Mark as paid', text: 'Only after the transfer has gone out.', fields: [{ id: 'ref', label: 'Transfer reference', placeholder: 'At least 4 characters' }], confirm: 'Mark paid', onSubmit: (v) => T.admin('payout_mark_paid', { payout_id: id, external_reference: String(v.ref).trim() }) })) { T.toast('Marked paid.'); load(); } break;
       case 'payVoid': if (await T.sheet({ title: 'Void this payout?', fields: [{ id: 'reason', label: 'Reason' }], confirm: 'Void', danger: true, onSubmit: (v) => T.admin('payout_void', { payout_id: id, reason: String(v.reason).trim() }) })) { T.toast('Payout voided.'); load(); } break;
@@ -228,7 +387,7 @@
   tabFromHash();
   $('refreshBtn').addEventListener('click', () => { data = {}; load(); });
   load();
-  const tick = () => { if (!busy && !document.hidden && !document.querySelector('.os-scrim')) load(); };
+  const tick = () => { if (!busy && !document.hidden && !document.querySelector('.os-scrim, .kyc-rv')) load(true); };
   setInterval(tick, 15000);
   // Coming back to this tab (or window) shows current data at once instead of waiting for the next timer tick.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });

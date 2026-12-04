@@ -57,7 +57,8 @@ test('a payout still needs a verified identity', () => {
 test('rejecting the identity check stops the account; verifying gives back only what it stopped', () => {
   const admin = read('supabase/functions/admin-console/index.ts');
   const block = admin.slice(admin.indexOf('if (action === "set_kyc_status")'), admin.indexOf('if (action === "advance_stage")'));
-  assert.match(block, /status === "rejected"[\s\S]*access_revoked_reason: IDENTITY_STOP_REASON[\s\S]*\.eq\("is_demo", false\)\.eq\("status", "active"\)\.is\("access_revoked_at", null\)/);
+  assert.match(block, /status === "rejected"[\s\S]*access_revoked_reason: IDENTITY_STOP_REASON[\s\S]*\.eq\("user_id", target_user\)\.eq\("status", "active"\)\.is\("access_revoked_at", null\)/);
+  assert.doesNotMatch(admin, /"is_demo"/, 'trading_accounts has no such column: filtering on it made both lookups fail silently (4 Dec 2026)');
   assert.match(block, /status === "verified"[\s\S]*access_revoked_at: null[\s\S]*\.eq\("access_revoked_reason", IDENTITY_STOP_REASON\)/);
   assert.equal(IDENTITY_STOP_REASON, 'identity_check_rejected');
   const queue = admin.slice(admin.indexOf('if (action === "kyc_queue")'), admin.indexOf('if (action === "chatbot_overview")'));
