@@ -38,8 +38,13 @@
  async function call(body){const token=await freshToken();if(!token)throw Error('Sign in again.');
   const response=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
   const result=await response.json();if(!response.ok||result.ok===false)throw Error(result.error||'Request failed.');return result;}
- async function refreshStatus(){if(typeof hasSession!=='function'||!hasSession())return;
-  try{status=(await call({action:'infinity_status'})).infinity;updateControls();}catch{}}
+ // The status only decides the v1 -> v2 switch button, so only a live v1 run asks, at most every 10 minutes and never from a hidden tab.
+ let statusAt=0,statusFor='';
+ async function refreshStatus(force){if(typeof hasSession!=='function'||!hasSession())return;
+  const a=account();if(!(a?.rules_version==='infinity_v1'&&a.status==='active'&&!a.is_demo))return;
+  if(force!==true&&(document.hidden||(statusFor===a.id&&Date.now()-statusAt<600000)))return;
+  statusFor=a.id;statusAt=Date.now();
+  try{status=(await call({action:'infinity_status'})).infinity;updateControls();}catch{statusAt=0;}}
  function updateControls(){const a=account(),badge=$('iv2Badge'),button=$('iv2Switch');if(!badge||!button)return;
   badge.hidden=a?.challenge_type!=='infinity'||a.is_demo;badge.textContent=v3(a)?'Infinity v3':a?.rules_version==='infinity_v2'?'Infinity v2':'Infinity v1';
   button.hidden=!(status?.v2_enabled&&a?.rules_version==='infinity_v1'&&a.status==='active'&&!a.is_demo);
@@ -200,6 +205,6 @@
   window.addEventListener('ipfx-state',()=>{const a=account(),key=a?.id+':'+a?.rules_version;if(key!==lastAccountKey){lastAccountKey=key;refreshStatus();}updateControls();watchScore();});
   refreshStatus();setInterval(()=>{tick();},1000);setInterval(refreshStatus,60000);
  }
- window.ipfxInfinityV2={render,openGuide,minLot,refresh:refreshStatus,pause:()=>lastQuote?.pause_until?Math.max(0,Math.ceil((Date.parse(lastQuote.pause_until)-Date.now())/1000)):0,price:p=>{const width=fam(account())?widths.get(p.s):null;if(!width)return p;const mid=Number.isFinite(p.m)?p.m:(p.a+p.b)/2;return {...p,b:mid-width/2,a:mid+width/2,sp:width};},quote:q=>{lastQuote=q;if(q?.symbol&&Number.isFinite(q.spread))widths.set(q.symbol,q.spread);tick();}};
+ window.ipfxInfinityV2={render,openGuide,minLot,refresh:()=>refreshStatus(true),pause:()=>lastQuote?.pause_until?Math.max(0,Math.ceil((Date.parse(lastQuote.pause_until)-Date.now())/1000)):0,price:p=>{const width=fam(account())?widths.get(p.s):null;if(!width)return p;const mid=Number.isFinite(p.m)?p.m:(p.a+p.b)/2;return {...p,b:mid-width/2,a:mid+width/2,sp:width};},quote:q=>{lastQuote=q;if(q?.symbol&&Number.isFinite(q.spread))widths.set(q.symbol,q.spread);tick();}};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 })();

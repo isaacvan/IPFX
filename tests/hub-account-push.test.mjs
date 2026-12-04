@@ -14,7 +14,7 @@ test('database: the hub event now carries the owner (user_id) too, built on the 
 test('page: a hub nudge refreshes the account; Realtime is only opened when the hub cannot push', () => {
   assert.match(page, /else if\(m\.t==='acct'\)\{onAccountChanged\(\);\}/);
   assert.match(page, /hubAcctPush=hubOk&&m\.acct===true;/);
-  assert.match(page, /const hubPush=hubLive\(\)&&hubAcctPush;\n\s*if\(!acctChan&&!hubPush\)ensureAccountStream\(\);\n\s*const every=acctPending\?0:\(acctChanOk\|\|hubPush\)\?30000:4000;/);
+  assert.match(page, /const hubPush=hubLive\(\)&&hubAcctPush;\n\s*if\(!acctChan&&!hubPush\)ensureAccountStream\(\);\n\s*const every=acctPending\?0:\(hubPush&&hubRisk\)\?90000:\(acctChanOk\|\|hubPush\)\?30000:4000;/);
   assert.match(page, /ws\.onclose=\(\)=>\{if\(hubWs!==ws\)return;hubOk=false;hubRisk=false;hubAcctPush=false;/);
 });
 

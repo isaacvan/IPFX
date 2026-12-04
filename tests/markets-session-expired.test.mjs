@@ -122,7 +122,7 @@ test('the state refresh waits 4s after a failure and stops while the sign-in is 
   const c = vm.createContext({
     now: 1_000_000, calls: 0, held: false, engineBusy: false, acctChan: null, hubAcctPush: false,
     hasSession: () => true, pollsPaused: () => false, hubLive: () => false, ensureAccountStream() {},
-    authHeld: () => c.held, engineCall: () => { c.calls++; }, setInterval: fn => { tick = fn; },
+    authHeld: () => c.held, autoState: () => { c.calls++; }, autoStateBusy: null, hubRisk: false, setInterval: fn => { tick = fn; },
   });
   c.Date = { now: () => c.now };
   vm.runInContext('let lastStateAt=0,acctChanOk=false,acctPending=false;\n' + section('let lastStateTry=0;', 'function updateOrdPrices('), c);

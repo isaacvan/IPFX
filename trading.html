@@ -4986,11 +4986,14 @@ function closeDesktopAuth(){if(authCodeFactor){finishSignIn();return;}document.g
 function applyDesktopSession(session){
   if(!session){window.IPFXServiceNotices?.clear();authSigningIn=false;if(authCodeFactor)showCodeStep(null);}
   document.body.classList.toggle('signed-in',!!session);
-  if(!session){lastQuoteTs=0;setFeed('closed',desktopMode()?'Connect account':'Sign in');if(desktopMode())openDesktopAuth();syncSignedOutUi();return;}
+  if(!session){applyDesktopSession.uid='';lastQuoteTs=0;setFeed('closed',desktopMode()?'Connect account':'Sign in');if(desktopMode())openDesktopAuth();syncSignedOutUi();return;}
   document.getElementById('tbAcct').textContent=session.user?.user_metadata?.name||session.user?.email||'My Account';
   closeDesktopAuth();setFeed('connecting','CONNECTING');
   // Keep the auth callback synchronous; defer follow-up Supabase work.
-  setTimeout(()=>{engineCall({action:'state'});pollTicketPrice();},0);
+  // The sign-in library repeats "signed in" each time the tab comes back: a snapshot under 5s old for the same person will do.
+  const uid=session.user?.id||'',fresh=uid===applyDesktopSession.uid&&Date.now()-lastStateAt<5000;
+  applyDesktopSession.uid=uid;
+  setTimeout(()=>{if(!fresh)autoState();pollTicketPrice();},0);
 }
 // Two-step verification (4 Dec 2026): when a code is accepted anywhere (the team workspace, say), every session of that
 // account that never gave one is ended, which signed Markets out. An account with two-step verification therefore gives
@@ -6403,13 +6406,21 @@ async function restartChallenge(){
   btn.disabled=false;btn.textContent='Restart from Stage 1';
 }
 let lastEngineStatus=null;
+// Automatic account refreshes (page load, sign-in events, return to the tab, account pushes and the safety timer) share
+// one request in flight: a page load used to ask for the same snapshot several times over.
+let autoStateBusy=null;
+function autoState(){
+  if(!autoStateBusy)autoStateBusy=Promise.resolve(engineCall({action:'state'})).catch(()=>null).finally(()=>{autoStateBusy=null;});
+  return autoStateBusy;
+}
 if(hasSession()){
-  engineCall({action:'state'});
+  autoState();
   loadJournalEntries().then(renderJournal);
 }
 // Account state: the server pushes "your account changed" on a private channel (acct:<user id>, sent by database
 // triggers on trades, the account and price alerts) and the page fetches its state once. The timed check is only a
-// safety net: every 30s while the push channel is connected, every 4s (as before) when it is not.
+// safety net: every 90s while the hub pushes changes and watches open positions, every 30s while only one push route
+// is up, every 4s when none is.
 let lastStateAt=0,acctChan=null,acctChanUser=null,acctChanOk=false,acctBusy=false,acctPending=false,acctDebounce=null;
 async function ensureAccountStream(){
   const c=getSbEngine();
@@ -6433,18 +6444,19 @@ async function ensureAccountStream(){
 }
 function onAccountChanged(){
   clearTimeout(acctDebounce);
-  acctDebounce=setTimeout(()=>{if(engineBusy||pollsPaused()){acctPending=true;return;}engineCall({action:'state'});},250);
+  // A change reported while a refresh is already on its way is fetched again right after it (that reply may predate it).
+  acctDebounce=setTimeout(()=>{if(engineBusy||pollsPaused()||autoStateBusy){acctPending=true;return;}autoState();},250);
 }
 let lastStateTry=0;
 setInterval(()=>{
-  if(!hasSession()||pollsPaused()||engineBusy||(typeof authHeld==='function'&&authHeld()))return;
+  if(!hasSession()||pollsPaused()||engineBusy||autoStateBusy||(typeof authHeld==='function'&&authHeld()))return;
   // Big Build step 3: while the hub pushes account changes, the Realtime channel is not needed (fewer connections and messages);
-  // it is opened again the moment the hub cannot push, and the page keeps its 30s safety poll either way.
+  // it is opened again the moment the hub cannot push, and the page keeps its safety poll either way.
   const hubPush=hubLive()&&hubAcctPush;
   if(!acctChan&&!hubPush)ensureAccountStream();
-  const every=acctPending?0:(acctChanOk||hubPush)?30000:4000;
+  const every=acctPending?0:(hubPush&&hubRisk)?90000:(acctChanOk||hubPush)?30000:4000;
   // A refresh that fails does not move lastStateAt: wait 4s before asking again instead of every second.
-  if(Date.now()-lastStateAt>=every&&(acctPending||Date.now()-lastStateTry>=4000)){acctPending=false;lastStateTry=Date.now();engineCall({action:'state'});}
+  if(Date.now()-lastStateAt>=every&&(acctPending||Date.now()-lastStateTry>=4000)){acctPending=false;lastStateTry=Date.now();autoState();}
 },1000);
 function updateOrdPrices(value){
   const q=value;
@@ -6553,7 +6565,7 @@ document.addEventListener('visibilitychange',()=>{
   if(typeof authHold!=='undefined'&&authHold)authHold.until=0;
   if(hubWs&&Date.now()-hubLastMsg>6000)hubDrop();
   lastTicketPoll=0;pollTicketPrice();
-  if(!engineBusy)engineCall({action:'state'});
+  if(!engineBusy)autoState();
   if(typeof pollWatchlist==='function')pollWatchlist();
 });
 // ---- IPFX hub: live prices over one WebSocket (hub.ipfxcapital.com, free server) ----
@@ -6584,7 +6596,7 @@ async function connectHub(){
       if(hubWs!==ws)return;
       let m;try{m=JSON.parse(ev.data);}catch(_){return;}
       hubLastMsg=Date.now();
-      if(m.t==='auth'){hubOk=m.ok===true;hubRisk=hubOk&&m.risk==='active'&&m.rk===true;hubAcctPush=hubOk&&m.acct===true;if(hubOk){hubBackoff=1000;hubSubsKey='';syncHubSubs();}}
+      if(m.t==='auth'){hubOk=m.ok===true;hubRisk=hubOk&&m.risk==='active'&&m.rk===true;hubAcctPush=hubOk&&m.acct===true;if(hubOk){hubBackoff=1000;hubSubsKey='';syncHubSubs();if(lastStateAt&&Date.now()-lastStateAt>10000)acctPending=true;/* catch up on anything pushed while disconnected */}}
       else if(m.t==='acct'){onAccountChanged();}
       else if(m.t==='hb'){hubRisk=m.risk==='active'&&m.rk===true&&m.feed!=null&&m.feed<5000;}
       else if(m.t==='q'&&Array.isArray(m.q)){for(const p of m.q)onHubQuote(p);}
@@ -7717,8 +7729,8 @@ setChartEngine(chartEngine);
 <script defer src="/assets/js/site-foundation.js"></script>
 <script src="/assets/js/trader-service-notices.js?v=20261008-review-controls"></script>
 <script src="/assets/js/markets-guided.js?v=20261129a"></script>
-<script src="/assets/js/infinity-restart.js?v=20261201a"></script>
-<script src="/assets/js/infinity-v2-ui.js?v=20261201a"></script>
+<script src="/assets/js/infinity-restart.js?v=20261204a"></script>
+<script src="/assets/js/infinity-v2-ui.js?v=20261204a"></script>
 <script src="/assets/js/markets-colors.js?v=20261119a"></script>
 <script src="/assets/js/phone-early-access.js?v=20261128a"></script>
 <script src="/assets/js/markets-phone.js?v=20261203a"></script>

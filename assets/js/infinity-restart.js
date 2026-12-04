@@ -102,7 +102,8 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
   async function loadStatus(force) {
     if (PREVIEW) { if(!status) { const rules=await fetch('/assets/js/infinity-v2-preview.json').then(r=>r.json());status={v2_enabled:false,v2_rules:rules,v2_terms_version:'preview-only',attempts_left:1,attempts_cap:1,is_restart:true,has_active:true}; }return status; }
     if (!signedIn()) return null;
-    if (!force && status && Date.now() - statusAt < 300000) return status;
+    // Restart counts only change on a restart or a new month: re-check every 30 minutes, never from a hidden tab.
+    if (!force && (document.hidden || (status && Date.now() - statusAt < 1800000))) return status;
     try { const r = await call({ action: 'infinity_status' }); if (r.ok && r.j.infinity) { status = r.j.infinity; statusAt = Date.now(); } } catch (_) {}
     return status;
   }
