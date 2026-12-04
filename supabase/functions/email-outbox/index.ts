@@ -86,7 +86,9 @@ Deno.serve(async (req) => {
         skipped++;
         continue;
       }
-      const { data: sup } = await db.from("email_suppressions").select("reason").eq("email", normEmail(to)).maybeSingle();
+      const { data: sup, error: supError } = await db.from("email_suppressions").select("reason").eq("email", normEmail(to)).maybeSingle();
+      // Never send blind: if the do-not-email list cannot be read, the row goes back to the queue.
+      if (supError) throw new Error("do-not-email list unavailable: " + supError.message);
       if (blockedBySuppression(row.template_key, sup?.reason) && !row.payload?.test) {
         await db.from("email_events").update({ status: "skipped", to_email: to, error_message: `On the do-not-email list (${sup?.reason})` }).eq("id", row.id);
         skipped++;

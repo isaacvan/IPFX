@@ -167,3 +167,10 @@ test('phone-ready email: marketing, registered in the outbox, queued once per co
   assert.match(outbox, /row\.template_key === "ipfx_phone_ready" \? render\(tmpl\.body_html,vars,true\)|row\.template_key === "ipfx_phone_ready" \? render/, 'sent as a full page, without the shell');
   assert.match(outbox, /if \(row\.template_key === "ipfx_phone_ready"\) \{[^]*?vars\.first_name = name\.trim\(\)\.split/, 'fills first_name');
 });
+
+test('the outbox never sends when the do-not-email list cannot be read, and the server can use the list', () => {
+  const fn = read('supabase/functions/email-outbox/index.ts');
+  assert.match(fn, /if \(supError\) throw new Error\("do-not-email list unavailable: "/);
+  assert.ok(fn.indexOf('if (supError) throw') < fn.indexOf('await sendEmail('), 'checked before any send');
+  assert.match(read('supabase/migrations/20261204100000_fix_server_access.sql'), /grant select, insert, update on public\.email_suppressions to service_role;/);
+});
