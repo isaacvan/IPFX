@@ -3576,7 +3576,7 @@ function renderSymList(){
   const hl=list.querySelector('.sym-row.hl');if(hl)hl.scrollIntoView({block:'nearest'});
 }
 async function pollSymPrices(){
-  if(document.getElementById('symPicker').hidden||!hasSession())return;
+  if(document.getElementById('symPicker').hidden||!hasSession()||(typeof authHeld==='function'&&authHeld()))return;
   try{
     const tok=await freshToken();if(!tok)return;
     const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({action:'prices',symbols:symEntries().map(i=>i.sym)})});
@@ -4786,8 +4786,12 @@ function engineMsg(txt,ok,kind){
   const t=document.createElement('b');t.textContent=p.title;body.appendChild(t);
   for(const line of [p.sub,p.detail])if(line){const sp=document.createElement('span');sp.textContent=line;body.appendChild(sp);}
   const x=document.createElement('button');x.type='button';x.setAttribute('aria-label','Dismiss');x.textContent='×';
-  card.append(ic,body,x);box.insertBefore(card,[...box.children].find(c=>!c.classList.contains('rule'))||null);   // 30-second stop cards stay on top
-  const plain=[...box.children].filter(c=>!c.classList.contains('rule'));
+  const pinned=c=>c.classList.contains('rule')||c.classList.contains('sticky');
+  // A repeat of a warning or error that is still on screen replaces it, so the same message never stacks up.
+  card.dataset.msg=[tone,p.title,p.sub,p.detail].join('|');
+  if(tone!=='ok')for(const c of [...box.children])if(c.dataset.msg===card.dataset.msg)c.remove();
+  card.append(ic,body,x);box.insertBefore(card,[...box.children].find(c=>!pinned(c))||null);   // 30-second stop and sign-in cards stay on top
+  const plain=[...box.children].filter(c=>!pinned(c));
   while(box.children.length>4&&plain.length>1)plain.pop().remove();
   const ms=tone==='ok'?5000:tone==='warn'?7000:8000;let timer=null;
   const close=()=>{clearTimeout(timer);card.remove();};
@@ -4895,6 +4899,79 @@ async function freshToken(){
 }
 // Sync check for display only ("Log in to trade" vs "No open positions").
 function hasSession(){return !!engineToken();}
+// A sign-in the server will not accept (4 Dec 2026): signed out on another device, a password change, or a session that
+// could not be renewed after sleep. Every background poll then drew its own "Session expired" card, once a second.
+// Now the page tries to renew the session. If that does not fix it: one card with a "Sign in again" button, a badge that
+// says why, and the background polls wait (5s, doubling to 60s). A new sign-in in any tab, or the first request the
+// server accepts, clears it at once.
+let authHold=null, authFails=0, authRenewedAt=0, authRenewal=null, authCardClosed=false;
+function authHeld(){
+  if(!authHold)return false;
+  const now=engineToken();
+  if(now&&now!==authHold.token){authAccepted();return false;}
+  return Date.now()<authHold.until;
+}
+function authAccepted(){
+  if(!authFails&&!authHold)return;
+  const held=!!authHold;
+  authHold=null;authFails=0;authCardClosed=false;
+  document.getElementById('signInCard')?.remove();
+  if(held){lastTicketPoll=0;setFeed('connecting','CONNECTING');}
+}
+// Answers 'renewed' (a newer session is stored and the next request uses it), 'signin' or 'offline'.
+function onSignInRejected(sent){
+  if(authRenewal)return authRenewal;
+  const stored=engineToken();
+  if(stored&&stored!==sent)return Promise.resolve('renewed');
+  authRenewal=(async()=>{
+    let why=authHold?authHold.why:'signin';
+    const c=getSbEngine();
+    // At most one renewal a minute (every 5s while the sign-in service cannot be reached).
+    if(c&&Date.now()-authRenewedAt>=(why==='offline'?5000:60000)){
+      authRenewedAt=Date.now();why='signin';
+      let timer;
+      try{
+        const r=await Promise.race([c.auth.refreshSession(),new Promise((_,no)=>{timer=setTimeout(()=>no(new Error('timeout')),8000);})]);
+        const next=r&&r.data&&r.data.session&&r.data.session.access_token;
+        if(next&&next!==sent)return 'renewed';
+        const e=r&&r.error;
+        if(e&&(e.name==='AuthRetryableFetchError'||e.status===429||e.status>=500))why='offline';
+      }catch(_){why='offline';}
+      finally{clearTimeout(timer);}
+    }
+    authFails++;
+    authHold={token:engineToken(),until:Date.now()+Math.min(60000,5000*2**Math.min(authFails-1,4)),why};
+    setFeed('closed',why==='offline'?'RECONNECTING':'SIGN IN');
+    showSignInCard(why);
+    return why;
+  })().finally(()=>{authRenewal=null;});
+  return authRenewal;
+}
+function showSignInCard(why){
+  const old=document.getElementById('signInCard');
+  if(authCardClosed||(old&&old.dataset.why===why))return;
+  old?.remove();
+  const offline=why==='offline';
+  const card=document.createElement('div');card.id='signInCard';card.dataset.why=why;card.className='eng-toast sticky '+(offline?'warn':'err');card.setAttribute('role','alert');
+  card.innerHTML='<div class="ic" aria-hidden="true">!</div><div><b></b><span></span><div class="rule-act"><button type="button" class="rule-add">Sign in again</button></div></div><button type="button" class="signin-x" aria-label="Dismiss">×</button>';
+  card.querySelector('b').textContent=offline?'Reconnecting':'Session expired';
+  card.querySelector('span').textContent=offline
+    ?'Your sign-in could not be renewed, so your account is not updating. Check your connection; IPFX keeps trying.'
+    :'Your account is not updating. Sign in again to carry on.';
+  card.querySelector('.rule-add').onclick=signInAgain;
+  card.querySelector('.signin-x').onclick=()=>{authCardClosed=true;card.remove();};
+  engToastBox().prepend(card);
+}
+async function signInAgain(){
+  // The desktop app and the phone version have their own sign-in sheet; stay on the page.
+  if(desktopMode()||document.documentElement.classList.contains('phone')){document.getElementById('desktopAuth')?.classList.add('open');return;}
+  let timer;
+  try{await Promise.race([getSbEngine()?.auth.signOut({scope:'local'}),new Promise(r=>{timer=setTimeout(r,3000);})]);}catch(_){}
+  clearTimeout(timer);
+  // The dead session must be gone from this browser, or the sign-in page would send the trader straight back here.
+  try{for(const k of Object.keys(localStorage))if(k===SB_AUTH_KEY||k.startsWith(SB_AUTH_KEY+'.'))localStorage.removeItem(k);}catch(_){}
+  location.href='/login.html?next='+encodeURIComponent(location.pathname+location.search);
+}
 function desktopMode(){return document.documentElement.classList.contains('desktop-app');}
 function openDesktopAuth(){
   if(hasSession())return;
@@ -4991,7 +5068,7 @@ async function engineCall(body){
     const authDeadline=new Promise((_,reject)=>{abortAuth=()=>{const e=new Error('Session check timed out');e.name='AbortError';reject(e);};ctrl.signal.addEventListener('abort',abortAuth,{once:true});});
     const tok=await Promise.race([freshToken(),authDeadline]);
     ctrl.signal.removeEventListener('abort',abortAuth);
-    if(!tok){engineMsg('Log in via your dashboard to trade — trades are recorded for challenge verification.');return null;}
+    if(!tok){if(body.action!=='state')engineMsg('Log in via your dashboard to trade — trades are recorded for challenge verification.');return null;}
     if(modeVersion!==(engineCall.modeVersion||0)||selectedAtStart!==selectedAccountMode){engineMsg('The selected account changed. Review the ticket and submit again; no action was sent.');return null;}
     sent=true;
     const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify(requestBody),signal:ctrl.signal});
@@ -5000,9 +5077,15 @@ async function engineCall(body){
     const currentSnapshot=sameContext&&sequence>=(engineCall.appliedSequence||0);
     if(currentSnapshot&&j?.infinity_lockout){if(engineState)engineState.infinity_lockout=j.infinity_lockout;}
     if(currentSnapshot&&j?.order_blocked&&j.infinity_lockout?.locked)showInfinityTradeWarning(j.infinity_lockout);
-    if(r.status===401){engineMsg('Session expired — open your dashboard to sign in again.');return null;}
-    if(!r.ok||!j||j.ok===false){engineMsg(r.status>=500?'No confirmation from the server. Check positions and history before retrying.':((j&&j.error)||'Order rejected'));return null;}
+    if(r.status===401){
+      // The server refused the sign-in before doing anything. Background refreshes stay quiet; an order or edit says so.
+      const why=await onSignInRejected(tok);
+      if(body.action!=='state')engineMsg(why==='renewed'?'Sign-in renewed — nothing was sent. Please try that again.':'Nothing was sent — your sign-in was not accepted.',false,why==='renewed'?'warning':undefined);
+      return null;
+    }
+    if(!r.ok||!j||j.ok===false){engineMsg(r.status>=500?(body.action==='state'?'Connection is slow — account state could not be refreshed.':'No confirmation from the server. Check positions and history before retrying.'):((j&&j.error)||'Order rejected'));return null;}
     acknowledged=j;
+    if(typeof authAccepted==='function')authAccepted();
     // Replies belong to the account selected at dispatch. Older polls cannot
     // replace a newer confirmed snapshot or undo a subsequent account switch.
     if(modeVersion!==(engineCall.modeVersion||0)||selectedAtStart!==selectedAccountMode||sequence<(engineCall.appliedSequence||0)){
@@ -5059,6 +5142,7 @@ async function engineRequest(body){
   try{
     const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({...body,account_mode:selectedAccountMode}),signal:AbortSignal.timeout(15000)});
     const j=await r.json().catch(()=>null);
+    if(r.status===401){const why=await onSignInRejected(tok);engineMsg(why==='renewed'?'Sign-in renewed — please try that again.':'Nothing was saved — your sign-in was not accepted.',false,why==='renewed'?'warning':undefined);return null;}
     if(!r.ok||!j||j.ok===false){engineMsg((j&&j.error)||'Request failed');return null;}
     return j;
   }catch(_){engineMsg('Network error — try again');return null;}
@@ -6314,14 +6398,16 @@ function onAccountChanged(){
   clearTimeout(acctDebounce);
   acctDebounce=setTimeout(()=>{if(engineBusy||pollsPaused()){acctPending=true;return;}engineCall({action:'state'});},250);
 }
+let lastStateTry=0;
 setInterval(()=>{
-  if(!hasSession()||pollsPaused()||engineBusy)return;
+  if(!hasSession()||pollsPaused()||engineBusy||(typeof authHeld==='function'&&authHeld()))return;
   // Big Build step 3: while the hub pushes account changes, the Realtime channel is not needed (fewer connections and messages);
   // it is opened again the moment the hub cannot push, and the page keeps its 30s safety poll either way.
   const hubPush=hubLive()&&hubAcctPush;
   if(!acctChan&&!hubPush)ensureAccountStream();
   const every=acctPending?0:(acctChanOk||hubPush)?30000:4000;
-  if(Date.now()-lastStateAt>=every){acctPending=false;engineCall({action:'state'});}
+  // A refresh that fails does not move lastStateAt: wait 4s before asking again instead of every second.
+  if(Date.now()-lastStateAt>=every&&(acctPending||Date.now()-lastStateTry>=4000)){acctPending=false;lastStateTry=Date.now();engineCall({action:'state'});}
 },1000);
 function updateOrdPrices(value){
   const q=value;
@@ -6427,6 +6513,7 @@ document.addEventListener('visibilitychange',()=>{
   // Back from the background: the hub link is usually dead. Reconnect right away (a little spread so a whole
   // crowd of phones waking together doesn't hit at the same instant) instead of waiting out an old retry delay.
   hubBackoff=1000;hubRetryAt=Date.now()+Math.random()*1000;
+  if(typeof authHold!=='undefined'&&authHold)authHold.until=0;
   if(hubWs&&Date.now()-hubLastMsg>6000)hubDrop();
   lastTicketPoll=0;pollTicketPrice();
   if(!engineBusy)engineCall({action:'state'});
@@ -6530,6 +6617,7 @@ function onPushedQuote(p){
   if(ipfxChart)ipfxChart.onQuote(q.mid,p.b,p.a);
 }
 async function pollTicketPrice(){
+  if(typeof authHeld==='function'&&authHeld())return;
   connectHub();syncHubSubs();
   ensureQuoteStream();
   if(priceFetchBusy||!activeSym||!hasSession()||pollsPaused()||!ticketPollDue())return;
@@ -6542,6 +6630,7 @@ async function pollTicketPrice(){
     if(!tok||polledSym!==activeSym)return;
       const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({action:'price',symbol:polledSym,enforce_risk:true,rt:!hubLive(),...(engineState?.account?.rules_version==='infinity_v2'?{v2_account_id:engineState.account.id}:{})}),signal:AbortSignal.timeout(2500)});
       const j=await r.json().catch(()=>null);
+      if(r.status===401){await onSignInRejected(tok);return;}
       if(polledSym!==activeSym)return;
       if(typeof window!=='undefined'&&window.ipfxInfinityV2)window.ipfxInfinityV2.quote(j);
       if(j?.symbol&&execSymbol(j.symbol)!==execSymbol(polledSym))return;
@@ -7004,7 +7093,7 @@ function flashWlCell(el,newText){
 let lastWlPoll=0;
 async function pollWatchlist(){
   const conversions=clientConversionSymbols();
-  if((wlCollapsed&&!conversions.length)||wlPollBusy||typeof hasSession!=='function'||!hasSession()||document.hidden)return;
+  if((wlCollapsed&&!conversions.length)||wlPollBusy||typeof hasSession!=='function'||!hasSession()||document.hidden||(typeof authHeld==='function'&&authHeld()))return;
   // Idle for 5+ minutes: refresh the watchlist every 15s instead of every 4s.
   if(Date.now()-lastUserActivity>300000&&Date.now()-lastWlPoll<15000)return;
   if(hubLive()&&Date.now()-lastWlPoll<(conversions.some(s=>!clientQuoteFresh(liveQuotesBySymbol.get(s)))?4000:120000))return;

@@ -300,8 +300,9 @@ test('trading.html: a red 30-second card for every Infinity trade without a stop
   assert.match(html, /txt\.append\('Add your own stop within '\+dl\+' seconds, or IPFX '\);/);
   assert.match(html, /\['adds one automatically',' at your '\]/);
   assert.doesNotMatch(html, /closing under the stop-loss rule/);
-  assert.match(html, /w\.code!=='missing-stop'/); assert.match(html, /box\.insertBefore\(card,\[\.\.\.box\.children\]\.find\(c=>!c\.classList\.contains\('rule'\)\)\|\|null\)/, 'stop cards stay on top');
-  assert.match(html, /!c\.classList\.contains\('rule'\)/, 'ordinary alerts never push the rule card out of the stack');
+  assert.match(html, /w\.code!=='missing-stop'/); assert.match(html, /box\.insertBefore\(card,\[\.\.\.box\.children\]\.find\(c=>!pinned\(c\)\)\|\|null\)/, 'stop cards stay on top');
+  assert.match(html, /const pinned=c=>c\.classList\.contains\('rule'\)\|\|c\.classList\.contains\('sticky'\);/);
+  assert.match(html, /const plain=\[\.\.\.box\.children\]\.filter\(c=>!pinned\(c\)\);/, 'ordinary alerts never push the rule card out of the stack');
 });
 
 test('engine: Infinity orders may open without a stop; traditional challenges that require one still refuse', () => {
