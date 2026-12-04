@@ -66,6 +66,8 @@ const CORS: Record<string, string> = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-ipfx-bot-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Expose-Headers": "Server-Timing",
+  // Browsers may reuse a pre-check for a day (Chrome caps it at 2 hours); without this every poll is billed twice.
+  "Access-Control-Max-Age": "86400",
   "Timing-Allow-Origin": "*",
 };
 
