@@ -21,7 +21,7 @@ async function check() {
   } catch (e) { problems.push('hub not answering'); }
   const t0 = Date.now();
   try {
-    const r = await fetch(URL_ + '/rest/v1/live_quotes?select=symbol&limit=1', { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY }, signal: timeout(10000) });
+    const r = await fetch(URL_ + '/rest/v1/challenge_presets?select=id&limit=1', { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY }, signal: timeout(10000) });
     if (r.status >= 500 || r.status === 402 || r.status === 429) problems.push('Supabase API returned ' + r.status);
     else if (Date.now() - t0 > 6000) problems.push('Supabase API slow (' + Math.round((Date.now() - t0) / 1000) + 's)');
   } catch (e) { problems.push('Supabase API not answering'); }
