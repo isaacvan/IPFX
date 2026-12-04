@@ -132,3 +132,29 @@ test('the state refresh waits 4s after a failure and stops while the sign-in is 
   c.held = true; run(20);
   assert.equal(c.calls, 5);
 });
+
+test('an account with two-step verification gives its code in the Markets sign-in before the sheet closes', async () => {
+  const fields = {};
+  const field = id => (fields[id] ||= { id, value: '', textContent: '', hidden: false, required: true, disabled: false, dataset: {}, parentElement: { hidden: false }, focus() {} });
+  const applied = [], verified = [];
+  const c = vm.createContext({
+    document: { getElementById: field }, setTimeout: () => 1, applyDesktopSession: s => applied.push(s), closeDesktopAuth() {},
+    waitForSbEngine: async () => ({ auth: {
+      signInWithPassword: async () => ({ data: { session: 'password-only' } }),
+      mfa: { listFactors: async () => ({ data: { totp: [{ id: 'factor-1', status: 'verified' }] } }),
+        challengeAndVerify: async a => { verified.push(a); return {}; } },
+    } }),
+    getSbEngine: () => ({ auth: { getSession: async () => ({ data: { session: 'two-step' } }) } }),
+  });
+  vm.runInContext(section('let authSigningIn=false', 'async function waitForSbEngine('), c);
+  field('desktopAuthEmail').value = 'a@example.test'; field('desktopAuthPassword').value = 'synthetic';
+  await c.connectDesktopAccount({ preventDefault() {} });
+  assert.deepEqual(applied, []);                       // the sheet stays open for the code
+  assert.equal(field('desktopAuthPassword').value, '');
+  assert.equal(field('desktopAuthCodeField').hidden, false);
+  field('desktopAuthCode').value = '123 456';
+  await c.connectDesktopAccount({ preventDefault() {} });
+  assert.equal(JSON.stringify(verified), '[{"factorId":"factor-1","code":"123456"}]');
+  assert.deepEqual(applied, ['two-step']);
+  assert.match(html, /if\(authSigningIn&&event!=='SIGNED_OUT'\)return;/);
+});

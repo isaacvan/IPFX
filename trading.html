@@ -1436,6 +1436,8 @@ body.light .op-exec-buy{background:#2f8064;}
 .desktop-auth-error{min-height:18px;margin:2px 0 8px;color:#ff7b86;font-size:11px}
 .desktop-auth-submit{width:100%;height:40px;border:0;border-radius:9px;background:#2563eb;color:#fff;font-size:13px;font-weight:700;cursor:pointer}
 .desktop-auth-submit:disabled{opacity:.55;cursor:wait}
+.desktop-auth-skip{display:block;width:100%;margin-top:10px;padding:4px;border:0;background:none;color:#9b9ba0;font:11px var(--font-ui);text-decoration:underline;cursor:pointer}
+.desktop-auth-field[hidden],.desktop-auth-skip[hidden]{display:none}
 .desktop-auth-note{margin-top:11px;color:#6e6e73;font-size:10px;line-height:1.45;text-align:center}
 @media(max-width:980px){.desktop-app .guide{width:360px}.desktop-app .tb-acct,.desktop-app .tb-pill{display:none}}
 /* ── Chart-first layout ──
@@ -1760,8 +1762,10 @@ body.light .sym-picker kbd{border-color:rgba(0,0,0,.2)}
     <div class="desktop-auth-copy">Sign in here once. Your session stays inside the encrypted IPFX Markets desktop profile.</div>
     <label class="desktop-auth-field">Email<input id="desktopAuthEmail" type="email" autocomplete="username" required></label>
     <label class="desktop-auth-field">Password<input id="desktopAuthPassword" type="password" autocomplete="current-password" required></label>
+    <label class="desktop-auth-field" id="desktopAuthCodeField" hidden>6-digit code from your authenticator app<input id="desktopAuthCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
     <div class="desktop-auth-error" id="desktopAuthError" role="alert"></div>
     <button class="desktop-auth-submit" id="desktopAuthSubmit" type="submit">Connect account</button>
+    <button class="desktop-auth-skip" id="desktopAuthSkip" type="button" onclick="finishSignIn()" hidden>Continue without a code (you may be signed out again later)</button>
     <div class="desktop-auth-note">This window only connects the trading workspace. It does not open the IPFX website or dashboard.</div>
   </form>
 </div>
@@ -4978,9 +4982,9 @@ function openDesktopAuth(){
   const modal=document.getElementById('desktopAuth');
   if(modal){modal.classList.add('open');setTimeout(()=>document.getElementById('desktopAuthEmail')?.focus(),0);}
 }
-function closeDesktopAuth(){document.getElementById('desktopAuth')?.classList.remove('open');}
+function closeDesktopAuth(){if(authCodeFactor){finishSignIn();return;}document.getElementById('desktopAuth')?.classList.remove('open');}
 function applyDesktopSession(session){
-  if(!session)window.IPFXServiceNotices?.clear();
+  if(!session){window.IPFXServiceNotices?.clear();authSigningIn=false;if(authCodeFactor)showCodeStep(null);}
   document.body.classList.toggle('signed-in',!!session);
   if(!session){lastQuoteTs=0;setFeed('closed',desktopMode()?'Connect account':'Sign in');if(desktopMode())openDesktopAuth();syncSignedOutUi();return;}
   document.getElementById('tbAcct').textContent=session.user?.user_metadata?.name||session.user?.email||'My Account';
@@ -4988,25 +4992,57 @@ function applyDesktopSession(session){
   // Keep the auth callback synchronous; defer follow-up Supabase work.
   setTimeout(()=>{engineCall({action:'state'});pollTicketPrice();},0);
 }
+// Two-step verification (4 Dec 2026): when a code is accepted anywhere (the team workspace, say), every session of that
+// account that never gave one is ended, which signed Markets out. An account with two-step verification therefore gives
+// its code here too, and this sign-in then lasts.
+let authSigningIn=false, authCodeFactor=null;
+function showCodeStep(factorId){
+  authCodeFactor=factorId;
+  const on=!!factorId, el=id=>document.getElementById(id);
+  for(const id of ['desktopAuthEmail','desktopAuthPassword']){const f=el(id);if(f){f.required=!on;f.parentElement.hidden=on;}}
+  const field=el('desktopAuthCodeField'),skip=el('desktopAuthSkip'),input=el('desktopAuthCode'),submit=el('desktopAuthSubmit');
+  if(field)field.hidden=!on;
+  if(skip)skip.hidden=!on;
+  if(input){input.value='';if(on)setTimeout(()=>input.focus(),0);}
+  if(submit)submit.textContent=on?'Verify code':(submit.dataset.label||'Connect account');
+}
+async function finishSignIn(session){
+  authSigningIn=false;showCodeStep(null);
+  try{if(!session)session=(await getSbEngine().auth.getSession()).data?.session||null;applyDesktopSession(session);}
+  catch(_){closeDesktopAuth();}
+}
 async function connectDesktopAccount(event){
   event.preventDefault();
   const email=document.getElementById('desktopAuthEmail').value.trim();
   const password=document.getElementById('desktopAuthPassword').value;
   const errorEl=document.getElementById('desktopAuthError');
   const submit=document.getElementById('desktopAuthSubmit');
-  errorEl.textContent='';submit.disabled=true;submit.textContent='Connecting…';
+  errorEl.textContent='';submit.disabled=true;submit.textContent=authCodeFactor?'Checking…':'Connecting…';
+  const inTime=request=>Promise.race([request,new Promise((_,reject)=>setTimeout(()=>reject(new Error('The connection timed out. Check your internet connection and try again.')),12000))]);
   try{
     const c=await waitForSbEngine();
     if(!c)throw new Error('The secure connection library did not load. Use Markets → Reload Connection.');
-    const signIn=c.auth.signInWithPassword({email,password});
-    const timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error('The connection timed out. Check your internet connection and try again.')),12000));
-    const{data,error}=await Promise.race([signIn,timeout]);
+    if(authCodeFactor){
+      const code=document.getElementById('desktopAuthCode').value.replace(/\s/g,'');
+      if(!/^\d{6}$/.test(code))throw new Error('Enter the 6-digit code from your authenticator app.');
+      const{error}=await inTime(c.auth.mfa.challengeAndVerify({factorId:authCodeFactor,code}));
+      if(error)throw error;
+      await finishSignIn();
+      return;
+    }
+    authSigningIn=true;   // keeps the sheet open until we know whether a code is needed
+    const{data,error}=await inTime(c.auth.signInWithPassword({email,password}));
     if(error||!data?.session)throw error||new Error('Sign-in did not return a session.');
-    applyDesktopSession(data.session);
+    let factor=null;
+    try{const list=await inTime(c.auth.mfa.listFactors());factor=list?.data?.totp?.find(f=>f.status==='verified')||null;}catch(_){}
+    if(factor){document.getElementById('desktopAuthPassword').value='';showCodeStep(factor.id);}
+    else await finishSignIn(data.session);
   }catch(error){
+    if(!authCodeFactor)authSigningIn=false;
     const message=(error&&error.message)||'Could not connect this account.';
-    errorEl.textContent=/invalid login credentials/i.test(message)?'The email or password is incorrect.':message;
-  }finally{submit.disabled=false;submit.textContent=submit.dataset.label||'Connect account';}
+    errorEl.textContent=/invalid login credentials/i.test(message)?'The email or password is incorrect.'
+      :/invalid totp|invalid.*code/i.test(message)?'That code was not accepted. Try the newest code.':message;
+  }finally{submit.disabled=false;submit.textContent=authCodeFactor?'Verify code':(submit.dataset.label||'Connect account');}
 }
 async function waitForSbEngine(timeoutMs=8000){
   const started=Date.now();
@@ -5022,6 +5058,7 @@ function initialiseDesktopAccount(){
   const c=getSbEngine();
   if(!c){setFeed('closed',desktopMode()?'Connection error':'Sign in');if(desktopMode())openDesktopAuth();return;}
   c.auth.onAuthStateChange((event,session)=>{
+    if(authSigningIn&&event!=='SIGNED_OUT')return;
     if(event==='SIGNED_OUT'||event==='SIGNED_IN'||event==='TOKEN_REFRESHED')applyDesktopSession(session);
   });
   c.auth.getSession().then(({data})=>applyDesktopSession(data?.session||null))
