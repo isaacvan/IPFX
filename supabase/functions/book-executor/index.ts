@@ -105,8 +105,10 @@ async function open(db: Db, b: Record<string, unknown>) {
   if(test?.handled&&!test.ok)return {ok:true,skipped:test.reason};
   const trial=test?.handled===true&&test.ok===true?test:null;
   if(trial&&book!=='a'){await db.rpc(trial.ongoing?'ongoing_copy_note':'copy_test_note',{p_trade:tradeId,p_refused:true,p_reason:'Selected copying requires same-direction A-book'});return {ok:true,skipped:'selected copying requires A-book'};}
-  const traderRisk = Number(b.risk_usd), scale = Number(b.price_scale_per_lot);
-  if (!(traderRisk > 0) || t.sl == null) return { ok: true, skipped: "no stop loss: risk not measurable" };
+  // Owner copy with a loss cap: the cap supplies the broker stop, so the source trade does not need a stop of its own.
+  const capOnly = trial?.ongoing === true && t.sl == null && Number(trial.position_loss_cap_usd) > 0;
+  const traderRisk = capOnly ? Number(trial.position_loss_cap_usd) : Number(b.risk_usd), scale = Number(b.price_scale_per_lot);
+  if (!capOnly && (!(traderRisk > 0) || t.sl == null)) return { ok: true, skipped: "no stop loss: risk not measurable" };
   // A scoped test already has atomic admission and a fixed lot/risk ceiling. Historical
   // sizing, group discovery and population counts cannot affect it, so keep them off its path.
   let lim: Record<string, unknown> | null = null;
@@ -183,7 +185,7 @@ async function open(db: Db, b: Record<string, unknown>) {
       try{
         const cap=trial.position_loss_cap_usd==null?null:Number(trial.position_loss_cap_usd);
         const byRisk=trial.size_mode==='risk'&&trial.risk_per_trade_usd!=null?{usd:Number(trial.risk_per_trade_usd),multiple:Number(trial.stop_multiple??1.5)}:null;
-        const sizing=ongoingSizing(await executionInstrument(dest.token,dest.env,dest.accountId,dest.accNum,inst),sourceSpec,scale,Number(trial.broker_lots),t.side,Number(t.open_price),Number(t.sl),Number(trial.max_trade_risk_usd),cap,byRisk);
+        const sizing=ongoingSizing(await executionInstrument(dest.token,dest.env,dest.accountId,dest.accNum,inst),sourceSpec,scale,Number(trial.broker_lots),t.side,Number(t.open_price),t.sl==null?null:Number(t.sl),Number(trial.max_trade_risk_usd),cap,byRisk);
         wanted=sizing.risk;legPriceScale=sizing.priceScale;verifiedLots=sizing;copyLots=sizing.lots;
         reason=byRisk?`Risk plan: $${byRisk.usd} per copy, stop at ${byRisk.multiple}x the trader's stop`:cap===null?'Owner-selected ongoing A-book copy':`Owner-selected ongoing A-book copy, broker stop capped at $${cap}`;
       }catch(e){const m=String((e as Error)?.message);return {book:leg.book,skipped:m.includes('BELOW_MIN_LOT')?'risk plan: trade risk at the minimum lot exceeds the per-copy budget':m.includes('TOO_TIGHT')?'stop too tight for this lot size at the broker':'broker metadata, lot step or planned stop-risk ceiling refused'};}

@@ -15,13 +15,15 @@ export async function executionInstrument(token:string,env:TlEnv,accountId:strin
 // so the broker closes it automatically. It replaces the planned-risk ceiling because the loss is then bounded by the stop.
 // byRisk (owner risk plan): lots are worked out so the copy risks byRisk.usd with its broker stop at byRisk.multiple x the
 // trader's stop distance; `lots` is then the owner's maximum lots per copy. Wide stops get smaller lots instead of a refusal.
-export function ongoingSizing(spec:Spec,source:Spec,scale:number,lots:number,side:'buy'|'sell',entry:number,sl:number,maxRisk:number,lossCap:number|null=null,byRisk:{usd:number;multiple:number}|null=null){
+export function ongoingSizing(spec:Spec,source:Spec,scale:number,lots:number,side:'buy'|'sell',entry:number,sl:number|null,maxRisk:number,lossCap:number|null=null,byRisk:{usd:number;multiple:number}|null=null){
  const contract=Number(spec.lotSize),min=Number(spec.minLot),max=Number(spec.maxLot),step=Number(spec.lotStep),sourceContract=Number(source.contract_size);
- if(![contract,min,max,step,sourceContract,scale,lots,entry,sl,maxRisk].every(Number.isFinite)||contract<=0||min<=0||max<min||step<=0||sourceContract<=0||scale<=0||lots<min||lots>max||Math.abs(lots/step-Math.round(lots/step))>1e-8||!source.quote_currency||spec.quotingCurrency!==source.quote_currency)throw Error('BROKER_INSTRUMENT_SPEC_OR_LOT_UNVERIFIED');
- const priceScale=contract*(scale/sourceContract),backstop=emergencyStop('a',side,entry,sl);
+ if(![contract,min,max,step,sourceContract,scale,lots,entry,maxRisk].every(Number.isFinite)||(sl!==null&&!Number.isFinite(sl))||contract<=0||min<=0||max<min||step<=0||sourceContract<=0||scale<=0||lots<min||lots>max||Math.abs(lots/step-Math.round(lots/step))>1e-8||!source.quote_currency||spec.quotingCurrency!==source.quote_currency)throw Error('BROKER_INSTRUMENT_SPEC_OR_LOT_UNVERIFIED');
+ // A source trade without a stop can only be copied when the owner's loss cap supplies the broker stop.
+ if(sl===null&&(lossCap===null||byRisk!==null))throw Error('NO_SOURCE_STOP_NEEDS_LOSS_CAP');
+ const priceScale=contract*(scale/sourceContract),backstop=sl===null?null:emergencyStop('a',side,entry,sl);
  let stop=backstop,ceiling=maxRisk,size=lots;
  if(byRisk!==null){
-  const budget=Math.min(byRisk.usd,lossCap??Infinity),dist=byRisk.multiple*Math.abs(entry-sl);
+  const budget=Math.min(byRisk.usd,lossCap??Infinity),dist=byRisk.multiple*Math.abs(entry-sl!);
   if(!Number.isFinite(budget)||budget<=0||!Number.isFinite(byRisk.multiple)||byRisk.multiple<1||byRisk.multiple>3)throw Error('RISK_PLAN_INVALID');
   if(!(dist>0)||dist<entry*0.0002)throw Error('TRADER_STOP_TOO_TIGHT_FOR_BROKER');
   const decimals=Math.max(0,Math.ceil(-Math.log10(step)-1e-9));

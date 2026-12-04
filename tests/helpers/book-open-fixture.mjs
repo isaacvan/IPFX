@@ -15,7 +15,7 @@ export function bookOpenFixture(options = {}) {
   let clock = 0;
   const turn = async (name) => { trace.push(name); const start = clock; await Promise.resolve(); clock = Math.max(clock, start + 25); };
   const gold = { symbol: 'XAUUSD.C', lot_size: 100, quote_currency: 'USD', spec_observed_at: new Date().toISOString(), lot_step: .01, min_qty: .01, trade_route_id: 1, tradable_instrument_id: 2, ...options.gold };
-  const source = { id: 'synthetic-trade', user_id: 'synthetic-user', account_id: 'synthetic-demo', symbol: 'XAUUSD', side: 'buy', volume: .02, open_price: 4000, sl: 3999, status: 'open' };
+  const source = { id: 'synthetic-trade', user_id: 'synthetic-user', account_id: 'synthetic-demo', symbol: 'XAUUSD', side: 'buy', volume: .02, open_price: 4000, sl: 3999, status: 'open', ...options.trade };
   const trial = options.ordinary ? { handled: false } : { handled: true, ok: true, destination_id: 7, broker_lots: .01, max_trade_risk_usd: 10, session_id: 1, ...(options.ongoing?{ongoing:true,connection_id:1}:{}), ...options.trial };
   const ladders = [{ id: 7, size_usd: 50000, signal_group: 0, copy_test_only: !options.ordinary, instrument_map: [gold], role: options.ongoing?'monitor':'ladder', execution_enabled: !options.ongoing, status: 'funded' },
     ...(options.otherLadder ? [{ id: 8, size_usd: 50000, signal_group: 0, copy_test_only: true, instrument_map: [gold], role: 'ladder', execution_enabled: true, status: 'funded' }] : [])];
@@ -60,5 +60,5 @@ export function bookOpenFixture(options = {}) {
     orderFill: async () => { await turn('broker-receipt'); return { price: 4000, qty: Number(trial.broker_lots??.01), orderId: options.ongoing?'900':'synthetic-order', positionId: options.ongoing?'901':'synthetic-position', ...options.fill }; },
   });
   const open = vm.runInContext(stripTypeScriptTypes(code) + '\nopen', context);
-  return { run: () => open(db, { source_trade_id: source.id, book: options.book ?? 'a', risk_usd: 2, price_scale_per_lot: 100 }), trace, requests, posts, modeledMs: () => clock };
+  return { run: () => open(db, { source_trade_id: source.id, book: options.book ?? 'a', risk_usd: 'riskUsd' in options ? options.riskUsd : 2, price_scale_per_lot: 100 }), trace, requests, posts, modeledMs: () => clock };
 }
