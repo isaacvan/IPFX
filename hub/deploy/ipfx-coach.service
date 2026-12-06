@@ -1,0 +1,28 @@
+[Unit]
+Description=IPFX Coach (reports from traders' own closed trades)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ipfxhub
+Group=ipfxhub
+WorkingDirectory=/opt/ipfx-coach
+EnvironmentFile=/etc/ipfx-hub.env
+EnvironmentFile=-/etc/ipfx-coach.env
+ExecStart=/usr/local/bin/node /opt/ipfx-coach/coach.mjs
+Restart=always
+RestartSec=5
+# The price feed and position watcher always come first.
+Nice=10
+MemoryMax=400M
+CPUQuota=50%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/ipfx-coach
+StateDirectory=ipfx-coach
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

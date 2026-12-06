@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Track record | IPFX Capital</title>
+<meta property="og:title" content="IPFX Capital track record">
+<meta property="og:description" content="A trading track record checked against IPFX Capital records.">
+<meta property="og:image" content="https://ipfxcapital.com/assets/images/social-card.png">
+<link rel="icon" type="image/png" href="/desktop/build/icon.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0a0a0c;--card:#131316;--fg:#fff;--muted:#a0a0a0;--line:#2a2a2c;--cobalt:#2563eb}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);line-height:1.55;-webkit-font-smoothing:antialiased}
+main{width:min(720px,100% - 32px);margin:0 auto;padding:24px 0 48px}
+a{color:#7aa2ff}
+h1{font-size:1.5rem;letter-spacing:-.02em;margin:18px 0 4px}
+.sub{color:var(--muted);font-size:.9rem;margin-bottom:18px}
+canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
+.btn{background:var(--cobalt);color:#fff;border:1px solid var(--cobalt);font:inherit;font-weight:700;border-radius:8px;padding:11px 18px;cursor:pointer;text-decoration:none}
+.btn.alt{background:transparent;border-color:var(--line);color:var(--fg);font-weight:600}
+label{display:flex;gap:8px;align-items:center;font-size:.9rem;margin-top:14px;cursor:pointer}
+input[type=text]{flex:1;min-width:220px;background:#0e0e10;border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:10px;font:inherit;font-size:.85rem}
+.fine{color:var(--muted);font-size:.8rem;margin-top:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <a href="/">IPFX Capital</a>
+  <h1 id="title">Track record</h1>
+  <p class="sub" id="sub"></p>
+  <div id="note" class="box" aria-live="polite">Loading&hellip;</div>
+  <canvas id="card" width="1200" height="630" role="img" hidden></canvas>
+  <div id="owner" hidden>
+    <label><input type="checkbox" id="showName"> Show my first name and last initial</label>
+    <div class="row">
+      <button class="btn" id="make" type="button">Create my link</button>
+      <input type="text" id="link" readonly hidden aria-label="Your track record link">
+      <button class="btn" id="copy" type="button" hidden>Copy link</button>
+      <button class="btn alt" id="send" type="button" hidden>Share&hellip;</button>
+      <button class="btn alt" id="save" type="button" hidden>Download image</button>
+      <button class="btn alt" id="stop" type="button" hidden>Stop sharing</button>
+    </div>
+    <p class="fine">Only you can see this until you create a link. Anyone with the link sees what is on the card and nothing else:
+      never your balance, profit, email or trades. Stop sharing and the link stops working.</p>
+  </div>
+  <p class="fine" id="visitor" hidden>These figures were read from IPFX Capital records when this page opened. Pictures can be edited, so trust this page rather than a screenshot.
+    Trading is on a simulated account. Past results do not predict future results. <a href="/infinity.html">About the Infinity programme</a></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const SUPABASE_URL = 'https://agulweemteoeagscmppy.supabase.co', SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFndWx3ZWVtdGVvZWFnc2NtcHB5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU4MzU0ODIsImV4cCI6MjA4MTQxMTQ4Mn0.I70jN5DCuCn8OtISqvTRzuzGFaYd2pV8vviEED6gFlQ';
+  const $ = (id) => document.getElementById(id);
+  const date = (v) => new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const linkFor = (token) => location.origin + '/record.html?c=' + token;
+
+  function draw(card, token) {
+    const cv = $('card'), g = cv.getContext('2d'), F = 'Inter, "Segoe UI", Roboto, sans-serif';
+    const text = (s, x, y, size, color, weight = 400, align = 'left') => { g.font = weight + ' ' + size + 'px ' + F; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y); };
+    const box = (x, y, w, h) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, 18) : g.rect(x, y, w, h); g.fillStyle = '#131316'; g.fill(); g.strokeStyle = '#2a2a2c'; g.lineWidth = 2; g.stroke(); };
+    g.fillStyle = '#0a0a0c'; g.fillRect(0, 0, 1200, 630);
+    g.fillStyle = '#2563eb'; g.fillRect(0, 0, 1200, 10);
+    text('IPFX CAPITAL', 70, 86, 28, '#7aa2ff', 800);
+    text('Track record', 1130, 86, 28, '#a0a0a0', 600, 'right');
+    text(card.name || 'IPFX trader', 70, 176, 62, '#ffffff', 800);
+    const status = card.status === 'passed' ? 'Passed' : card.status === 'active' ? 'Active' : 'Run ended';
+    text('Infinity Stage ' + card.stage + ' · ' + status, 70, 226, 32, '#d4d4d8', 600);
+    const score = card.score_state === 'shown' ? Number(card.score).toFixed(2) : card.score_state === 'from_stage_2' ? 'From Stage 2' : 'Building';
+    const note = card.score_state === 'building' ? 'shown from 10 counted trades' : card.score_state === 'from_stage_2' ? 'not scored on Stage 1' : 'steady results score higher';
+    [['Consistency score', score, note], ['Counted trades', String(card.counted_trades), ''], ['Days traded', String(card.days_traded), 'this stage']].forEach(([label, value, sub], i) => {
+      const x = 70 + i * 360;
+      box(x, 274, 340, 200);
+      text(label, x + 28, 324, 26, '#a0a0a0', 600);
+      text(value, x + 28, 405, value.length > 7 ? 42 : 66, '#ffffff', 800);
+      if (sub) text(sub, x + 28, 448, 21, '#8a8a90');
+    });
+    text('Run started ' + date(card.run_started) + ' · Figures as of ' + date(card.as_of), 70, 528, 24, '#a0a0a0');
+    text('Simulated trading account', 1130, 528, 24, '#a0a0a0', 400, 'right');
+    text(token ? 'Check it: ' + linkFor(token).replace(/^https?:\/\//, '') : 'Preview. Create your link to share it.', 70, 584, 26, '#7aa2ff', 600);
+    cv.setAttribute('aria-label', (card.name || 'IPFX trader') + ', Infinity Stage ' + card.stage + ', ' + status + '. Consistency score ' + score + '. ' + card.counted_trades + ' counted trades. ' + card.days_traded + ' days traded.');
+    cv.hidden = false;
+  }
+  const say = (s) => { $('note').textContent = s; $('note').hidden = !s; if (s) $('card').hidden = true; };
+
+  function showOwner(state) {
+    if (!state.card) { $('owner').hidden = true; return say('There is no Infinity run to show yet. Your card appears once you have a run under way and no review is open on it.'); }
+    say(''); draw(state.card, state.token);
+    $('owner').hidden = false;
+    $('showName').checked = !!state.show_name;
+    $('make').hidden = !!state.token;
+    for (const id of ['link', 'copy', 'save', 'stop']) $(id).hidden = !state.token;
+    $('send').hidden = !state.token || !navigator.share;
+    $('link').value = state.token ? linkFor(state.token) : '';
+  }
+  window.ipfxRecordRender = { owner: showOwner, draw };
+
+  async function load() {
+    const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const call = async (name, args) => { const { data, error } = await client.rpc(name, args); if (error) throw error; return data; };
+    const token = new URLSearchParams(location.search).get('c');
+    if (token) {
+      $('title').textContent = 'Verified track record';
+      const card = await call('public_track_record', { p_token: token });
+      if (!card) return say('This link is not active. The trader may have stopped sharing it.');
+      say(''); draw(card, token); $('visitor').hidden = false; return;
+    }
+    $('title').textContent = 'Share your track record';
+    $('sub').textContent = 'Your stage, counted trades and consistency score. Never your profit.';
+    const { data } = await client.auth.getSession();
+    if (!data.session) { say('Sign in to create your card.'); const a = document.createElement('a'); a.href = '/login.html'; a.textContent = ' Sign in'; $('note').append(a); return; }
+    let state = await call('my_track_record', { p_action: 'view', p_show_name: false });
+    showOwner(state);
+    const act = async (action) => {
+      try { state = await call('my_track_record', { p_action: action, p_show_name: $('showName').checked }); showOwner(state); }
+      catch (_) { say('That did not work. Please try again.'); }
+    };
+    $('make').onclick = () => act('share');
+    $('showName').onchange = () => act(state.token ? 'share' : 'view');
+    $('stop').onclick = () => { if (confirm('Stop sharing? Your current link will stop working.')) act('stop'); };
+    $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('link').value); $('copy').textContent = 'Copied'; } catch (_) { $('link').select(); } };
+    $('send').onclick = () => navigator.share({ title: 'My IPFX Capital track record', url: $('link').value }).catch(() => {});
+    $('save').onclick = () => { const a = document.createElement('a'); a.download = 'ipfx-track-record.png'; a.href = $('card').toDataURL('image/png'); a.click(); };
+  }
+  load().catch(() => say('The track record is not available just now. Please try again later.'));
+})();
+</script>
+</body>
+</html>

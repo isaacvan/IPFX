@@ -1,6 +1,12 @@
 # hub.ipfxcapital.com: automatic HTTPS (Let's Encrypt) in front of the hub on 127.0.0.1:8080.
+# /coach/* goes to the separate coach service on 8081; everything else is the price hub.
 hub.ipfxcapital.com {
 	encode gzip
 	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy 127.0.0.1:8080
+	handle /coach/* {
+		reverse_proxy 127.0.0.1:8081
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
 }

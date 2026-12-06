@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>My Coach | IPFX Capital</title>
+<link rel="icon" type="image/png" href="/desktop/build/icon.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0a0a0c;--card:#131316;--fg:#fff;--muted:#a0a0a0;--line:#2a2a2c;--cobalt:#2563eb;--green:#10b981;--red:#ef4444;--gold:#f59e0b}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);line-height:1.55;-webkit-font-smoothing:antialiased}
+main{width:min(720px,100% - 32px);margin:0 auto;padding:24px 0 48px}
+a{color:#7aa2ff}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;font-size:.85rem}
+h1{font-size:1.6rem;letter-spacing:-.02em}
+.sub{color:var(--muted);font-size:.9rem;margin:4px 0 20px}
+h2{font-size:.72rem;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:26px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.tile span{display:block;color:var(--muted);font-size:.75rem}
+.tile b{font-size:1.35rem}
+.tile small{display:block;color:var(--muted);font-size:.75rem}
+.pat{border-left:3px solid var(--red)}
+.pat.good{border-left-color:var(--green)}
+.pat h3{font-size:1rem;margin-bottom:6px}
+.pat p{color:#d4d4d8;font-size:.9rem;margin-top:4px}
+.pat .note{color:var(--muted);font-size:.8rem}
+.tag{display:inline-block;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--line);border-radius:99px;padding:2px 8px;margin-bottom:8px;color:var(--muted)}
+.tag.strong{color:var(--gold);border-color:rgba(245,158,11,.45)}
+.bar{height:8px;background:#222226;border-radius:99px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;background:var(--cobalt)}
+.btn{display:inline-block;background:var(--cobalt);color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:11px 18px;margin-top:12px;border:0;cursor:pointer;font:inherit}
+.fine{color:var(--muted);font-size:.78rem;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><a href="/dashboard.html">&larr; Dashboard</a><a href="/trading.html">Open IPFX Markets</a></div>
+  <h1>My Coach</h1>
+  <p class="sub" id="sub">What your own trades show.</p>
+  <div id="out" aria-live="polite"><div class="card">Loading your report&hellip;</div></div>
+  <p class="fine">Based only on your own closed trades on simulated accounts. Entries on the same market within a minute count as one trade.
+    A pattern describes what has happened so far; it is not a prediction or financial advice.</p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const SUPABASE_URL = 'https://agulweemteoeagscmppy.supabase.co', SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFndWx3ZWVtdGVvZWFnc2NtcHB5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU4MzU0ODIsImV4cCI6MjA4MTQxMTQ4Mn0.I70jN5DCuCn8OtISqvTRzuzGFaYd2pV8vviEED6gFlQ';
+  const COACH_URL = 'https://hub.ipfxcapital.com/coach/report';
+  const out = document.getElementById('out');
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const pct = (x) => x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(Math.abs(x) >= 1 ? 1 : 2) + '%';
+  const day = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  function message(text, link) {
+    const c = el('div', 'card', text);
+    if (link) { const a = el('a', 'btn', link[0]); a.href = link[1]; c.append(el('br'), a); }
+    out.replaceChildren(c);
+  }
+  function tile(label, value, note) {
+    const t = el('div', 'tile');
+    t.append(el('span', '', label), el('b', '', value));
+    if (note) t.append(el('small', '', note));
+    return t;
+  }
+  function render(r) {
+    out.replaceChildren();
+    if (r.updatedAt) document.getElementById('sub').textContent = 'What your own trades show. Updated ' +
+      new Date(r.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (once a day).';
+    if (!r.trades) return message('No closed trades yet. Your report starts with your first one.', ['Open IPFX Markets', '/trading.html']);
+    const w = r.week, tiles = el('div', 'tiles');
+    out.append(el('h2', '', 'Last 7 days'));
+    if (!w.trades) out.append(el('div', 'card', 'No trades closed in the last 7 days.'));
+    else {
+      tiles.append(tile('Trades', String(w.trades), w.previous.trades ? w.previous.trades + ' the week before' : null),
+        tile('Won', w.winRate + '%', w.previous.winRate != null ? w.previous.winRate + '% the week before' : null),
+        tile('Result', pct(w.total), 'of account size, added up'),
+        tile('Winning days', w.greenDays + ' of ' + w.days, w.bestDay ? 'Best: ' + day(w.bestDay.date) + ' ' + pct(w.bestDay.result) : null),
+        tile('Within 15 min of a loss', String(w.afterLoss), 'trades opened'));
+      out.append(tiles);
+    }
+    out.append(el('h2', '', 'Your patterns'));
+    if (r.needed > 0) {
+      const c = el('div', 'card', 'Patterns need at least ' + r.minTrades + ' trades. You have ' + r.trades + ', so ' + r.needed + ' more to go.');
+      const bar = el('div', 'bar'), fill = el('i'); fill.style.width = Math.min(100, r.trades / r.minTrades * 100) + '%'; bar.append(fill); c.append(bar); out.append(c);
+    } else if (!r.patterns.length) {
+      out.append(el('div', 'card', 'No clear pattern yet. Across ' + r.trades + ' trades, none of the checks shows a gap bigger than normal ups and downs.'));
+    } else {
+      for (const p of r.patterns) {
+        const c = el('div', 'card pat' + (p.good ? ' good' : ''));
+        c.append(el('span', 'tag' + (p.strength === 'strong' ? ' strong' : ''), p.strength === 'strong' ? 'Strong pattern' : 'Early sign'), el('h3', '', p.title));
+        for (const line of p.lines) c.append(el('p', '', line));
+        if (p.note) c.append(el('p', 'note', p.note));
+        out.append(c);
+      }
+    }
+    out.append(el('h2', '', 'All your trading'));
+    const all = el('div', 'tiles');
+    all.append(tile('Trades analysed', String(r.trades), r.includesPractice ? 'includes practice trades' : null), tile('Won', r.overall.winRate + '%'), tile('Average per trade', pct(r.overall.average), 'of account size'));
+    out.append(all);
+  }
+  window.ipfxCoachRender = render;
+  async function load() {
+    const client = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const { data } = client ? await client.auth.getSession() : { data: {} };
+    const token = data && data.session && data.session.access_token;
+    if (!token) return message('Sign in to see your report.', ['Sign in', '/login.html']);
+    const res = await fetch(COACH_URL, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) });
+    if (res.status === 401) return message('Your sign-in has expired.', ['Sign in again', '/login.html']);
+    if (res.status === 403) return message('The coach is not open to your account yet.');
+    if (!res.ok) throw new Error(res.status);
+    render((await res.json()).report);
+  }
+  load().catch(() => message('The coach is not available just now. Your trading is not affected; please try again later.'));
+})();
+</script>
+</body>
+</html>
