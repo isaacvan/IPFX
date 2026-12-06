@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Billing | IPFX Capital</title>
+<meta name="description" content="Manage your IPFX Capital membership.">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<link rel="icon" href="/desktop/build/icon.png" sizes="any">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/billing.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/dashboard.html">IPFX Capital</a>
+  <nav><a href="/dashboard.html">Dashboard</a><a href="/terms.html">Terms</a><a href="/contact.html">Help</a></nav>
+</header>
+<main class="wrap">
+  <h1>Billing</h1>
+  <p class="sub" id="intro">Your membership, payments and receipts.</p>
+  <div class="banner test" id="testBanner" hidden><strong>Test mode.</strong> No money is taken and no card details are asked for.</div>
+  <div id="flash" role="status" aria-live="polite"></div>
+  <p class="muted" id="loading">Loading…</p>
+
+  <section class="card" id="unavailable" hidden>
+    <h2>Membership is not available yet</h2>
+    <p class="muted">There is nothing to pay. Your account works as it does today.</p>
+    <div class="row"><a class="btn primary" href="/dashboard.html">Back to your dashboard</a></div>
+  </section>
+
+  <section id="join" hidden>
+    <div class="grid">
+      <div class="card feature">
+        <h2 id="planName"></h2>
+        <p class="muted small" id="planTagline"></p>
+        <div class="price"><span id="planPrice"></span> <small>per month</small></div>
+        <p class="small muted">Cancel any time in two clicks.</p>
+        <ul class="ticks" id="features"></ul>
+      </div>
+      <form class="card" id="joinForm">
+        <h2>Before you subscribe</h2>
+        <dl class="facts" id="facts"></dl>
+        <div style="margin-top:.75rem">
+          <label class="check"><input type="checkbox" id="ackPay"><span id="ackPayText"></span></label>
+          <label class="check"><input type="checkbox" id="ackTerms"><span>I have read these facts, the <a href="/terms.html" target="_blank" rel="noopener">Terms</a> and the <a href="/privacy.html" target="_blank" rel="noopener">Privacy Notice</a>.</span></label>
+          <label class="check"><input type="checkbox" id="ackStart"><span id="ackStartText"></span></label>
+        </div>
+        <div class="paybox" id="paybox"></div>
+        <button class="btn primary block" id="subscribeBtn" type="submit" disabled></button>
+        <p class="small muted" style="margin-top:.6rem">We email you a copy of what you agreed to.</p>
+      </form>
+    </div>
+  </section>
+
+  <section id="manage" hidden>
+    <div class="card feature">
+      <div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;flex-wrap:wrap">
+        <div><h2 id="mName"></h2><p class="muted small">Reference <span id="mRef"></span></p></div>
+        <span class="pill" id="mStatus"></span>
+      </div>
+      <p id="mSummary" style="margin-top:.5rem"></p>
+      <div class="stats">
+        <div class="stat"><span>Price</span><b id="mPrice"></b><em>per month</em></div>
+        <div class="stat"><span id="mNextLabel">Next payment</span><b id="mNext"></b></div>
+        <div class="stat"><span>Member since</span><b id="mSince"></b></div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="resumeBtn" hidden>Keep my membership</button>
+        <button class="btn danger" id="cancelBtn" hidden>Cancel subscription</button>
+      </div>
+      <p class="small muted" id="mCooling" style="margin-top:.75rem"></p>
+    </div>
+  </section>
+
+  <section class="card" id="reasonCard" hidden>
+    <h2>Why did you leave? <span class="muted small">(optional)</span></h2>
+    <p class="muted small">Your cancellation is already done. This only helps us improve.</p>
+    <div class="chips" id="reasons"></div>
+  </section>
+
+  <section class="card" id="historyCard" hidden>
+    <h2>Payments</h2>
+    <div class="table"><table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Covers</th><th>Status</th></tr></thead><tbody id="payments"></tbody></table></div>
+  </section>
+
+  <section class="card" id="noticeCard" hidden>
+    <h2>Emails we sent you</h2>
+    <div class="table"><table><thead><tr><th>Date</th><th>Subject</th><th>Status</th></tr></thead><tbody id="notices"></tbody></table></div>
+  </section>
+
+  <details class="card" id="ownerTools" hidden>
+    <summary>Owner tools <span class="muted small">(only you can see this)</span></summary>
+    <p class="small muted" id="priceNote" style="margin-top:.75rem"></p>
+
+    <h2 style="margin-top:1.25rem">What to measure</h2>
+    <div class="stats" id="numbers"></div>
+    <p class="small muted" id="numbersNote" style="margin-top:.6rem"></p>
+    <div class="row"><a class="btn" href="/outcomes.html">Open the monthly outcomes page</a></div>
+
+    <h2 style="margin-top:1.5rem">Try each situation</h2>
+    <p class="small muted">Works on your own test membership. Emails arrive within a few minutes.</p>
+    <div class="chips">
+      <button class="btn" data-test="remind">Send renewal reminder</button>
+      <button class="btn" data-test="renew">Jump to renewal day</button>
+      <button class="btn" data-test="fail">Payment fails</button>
+      <button class="btn" data-test="recover">Payment recovers</button>
+      <button class="btn" data-test="end_cooling_off">End the 14-day period</button>
+    </div>
+
+    <h2 style="margin-top:1.5rem">Your plan</h2>
+    <form class="form" id="planForm">
+      <label>Name<input id="fName" maxlength="80" required></label>
+      <label>One-line description<input id="fTagline" maxlength="200"></label>
+      <label>Price per month<input id="fPrice" type="number" min="1" max="1000" step="0.01" required></label>
+      <label>Currency<select id="fCurrency"><option value="usd">US dollars</option><option value="gbp">Pounds</option><option value="eur">Euros</option></select></label>
+      <label>Reminder, days before renewal<input id="fReminder" type="number" min="1" max="14" required></label>
+      <label>Cooling-off refund<select id="fRefund"><option value="full">Full refund (first time)</option><option value="proportionate">Unused time only</option></select></label>
+      <label class="full">What is included, one per line (up to 10)<textarea id="fFeatures"></textarea></label>
+      <div class="full"><button class="btn primary" type="submit">Save plan</button></div>
+    </form>
+    <p class="small muted" style="margin-top:.6rem">People already subscribed keep the price they agreed to.</p>
+
+    <h2 style="margin-top:1.5rem">Before real money</h2>
+    <ol class="steps">
+      <li>Set your real price above.</li>
+      <li>Choose a payment processor that accepts prop trading firms, and get its written approval.</li>
+      <li>Publish subscription terms. The current Terms say Infinity entry is free.</li>
+      <li>Add your business address to the key facts (UK law requires it).</li>
+      <li>Decide whether people who already joined for free ever pay.</li>
+      <li>Connect the processor (steps in docs/BILLING.md), test with its test cards, then make the plan public.</li>
+    </ol>
+  </details>
+</main>
+
+<dialog id="cancelDialog" aria-labelledby="cancelTitle">
+  <h2 id="cancelTitle">Cancel your subscription?</h2>
+  <p class="muted small" id="cancelText"></p>
+  <div class="row">
+    <button class="btn danger" id="confirmCancel">Yes, cancel</button>
+    <button class="btn danger" id="confirmRefund" hidden></button>
+    <button class="btn" id="keepBtn" autofocus>Keep my membership</button>
+  </div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/assets/js/billing.js"></script>
+</body>
+</html>

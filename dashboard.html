@@ -898,6 +898,7 @@ tr:hover td{background:rgba(255,255,255,.015);}
 
     <!-- BILLING -->
     <div class="page" id="pg-billing">
+      <div class="plan-card" id="membershipCard" hidden><div class="plan-name">Membership</div><div class="sec-sub" style="margin-bottom:.9rem">Test mode, visible only to you. Your plan, payments and cancellation in one place.</div><a class="promo-btn" href="/billing.html">Open billing</a></div>
       <div class="sec-hd"><div><div class="sec-title">Orders</div><div class="sec-sub">Your challenge purchases and their payment status.</div></div></div>
       <div class="bar" id="ordersChips" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem"></div>
       <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Created</th><th>Item</th><th>Amount</th><th>Status</th></tr></thead><tbody id="ordersWrap">
@@ -1247,6 +1248,8 @@ async function collectPacApplication(){
 async function initDashboard(){
   const{data:{session},error}=await sb.auth.getSession();
   if(!session){window.location.href='login.html?next='+encodeURIComponent(location.pathname+location.search);return;}
+  // Membership billing is being prepared: only the owner sees the way in (the database enforces the same).
+  if(session.user.id==='f77286ef-8b51-47f3-b6b7-a62f541a4239'){const m=document.getElementById('membershipCard');if(m)m.hidden=false;}
   const user=session.user;
 
   loadPayoutsPage();

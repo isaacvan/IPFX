@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monthly outcomes | IPFX Capital</title>
+<meta name="description" content="How many traders started, reached Stage 2, reached Stage 3 and were paid, month by month.">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<link rel="icon" href="/desktop/build/icon.png" sizes="any">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/billing.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/dashboard.html">IPFX Capital</a>
+  <nav><a href="/dashboard.html">Dashboard</a><a href="/billing.html">Billing</a></nav>
+</header>
+<main class="wrap">
+  <h1>Monthly outcomes</h1>
+  <p class="sub">How many traders started, how far they got, and how many were paid.</p>
+  <div class="banner test" id="private" hidden><strong>Not published.</strong> Only you can see this page.</div>
+  <p class="muted" id="loading">Loading…</p>
+  <section class="card" id="unavailable" hidden><h2>Not published yet</h2><p class="muted">There is nothing to show on this account.</p></section>
+  <section id="report" hidden>
+    <div class="card">
+      <h2>All time</h2>
+      <div class="stats" id="totals"></div>
+    </div>
+    <div class="card">
+      <h2>By month</h2>
+      <div class="table"><table><thead><tr><th>Month</th><th>Started</th><th>Reached Stage 2</th><th>Reached Stage 3</th><th>Were paid</th></tr></thead><tbody id="months"></tbody></table></div>
+      <p class="small muted" style="margin-top:.9rem">Each person is counted once at each step, in the month they first got there, so one row does not follow the same group of people. "Were paid" means a payout marked as paid. Team test accounts are left out. Most traders in a trading evaluation do not reach a payout, and past figures do not predict yours.</p>
+      <p class="small muted" id="asOf" style="margin-top:.4rem"></p>
+    </div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(() => {
+  'use strict';
+  const db = window.supabase.createClient('https://agulweemteoeagscmppy.supabase.co',
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFndWx3ZWVtdGVvZWFnc2NtcHB5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU4MzU0ODIsImV4cCI6MjA4MTQxMTQ4Mn0.I70jN5DCuCn8OtISqvTRzuzGFaYd2pV8vviEED6gFlQ');
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, text) => { const node = document.createElement(tag); node.textContent = text; return node; };
+  const number = (n) => Number(n).toLocaleString('en-GB');
+  const share = (part, whole) => whole ? (100 * part / whole).toFixed(part && part / whole < 0.01 ? 1 : 0) + '% of starters' : '';
+  (async () => {
+    const { data: auth } = await db.auth.getSession();
+    const { data, error } = auth.session ? await db.rpc('get_programme_outcomes') : { data: { allowed: false } };
+    $('loading').hidden = true;
+    if (error || !data.allowed) { $('unavailable').hidden = false; return; }
+    $('private').hidden = data.public;
+    $('report').hidden = false;
+    const t = data.total;
+    $('totals').replaceChildren(...[['Started', t.started, ''], ['Reached Stage 2', t.stage2, share(t.stage2, t.started)],
+      ['Reached Stage 3', t.stage3, share(t.stage3, t.started)], ['Were paid', t.paid, share(t.paid, t.started)]].map(([title, value, hint]) => {
+      const box = document.createElement('div'); box.className = 'stat';
+      box.append(el('span', title), el('b', number(value)), el('em', hint));
+      return box;
+    }));
+    $('months').replaceChildren(...data.months.map((m) => {
+      const tr = document.createElement('tr');
+      const name = new Date(m.month + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      tr.append(...[name, number(m.started), number(m.stage2), number(m.stage3), number(m.paid)].map((c) => el('td', c)));
+      return tr;
+    }));
+    $('asOf').textContent = 'Counted ' + new Date(data.as_of).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC.';
+  })().catch(() => { $('loading').textContent = 'The figures could not be loaded. Please try again.'; });
+})();
+</script>
+</body>
+</html>
