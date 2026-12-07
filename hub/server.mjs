@@ -10,6 +10,7 @@ import { TickStore, createCandles, rateLimiter } from './candles.mjs';
 import { fxcmRates, relayStats } from './fxcm-relay.mjs';
 import { Copier } from './copier.mjs';
 import { News } from './news.mjs';
+import { createFeedLog } from './feed-log.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -58,6 +59,8 @@ const counters = { ingests: 0, quotesIn: 0, framesOut: 0, dropsSlow: 0, authOk: 
 const STATE_DIR = env.STATE_DIRECTORY || (process.platform === 'win32' ? join(tmpdir(), 'ipfx-hub-' + process.pid) : '/var/lib/ipfx-hub');
 const ticks = new TickStore({ path: join(STATE_DIR, 'ticks.json'), log });
 const restoredTicks = ticks.load();
+// Frequent engine feed notes are kept here, not in the database (feed-log.mjs).
+const feedLog = createFeedLog({ path: join(STATE_DIR, 'feed-notes.jsonl'), log });
 const candles = createCandles({ store: ticks, log });
 const candleLimit = rateLimiter({ perMinute: Number(env.CANDLE_RATE_PER_MIN) || 120 });   // per IP; the env override is only for load tests
 let lastIngestAt = 0;
@@ -126,7 +129,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
+      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
     }
     // Public chart history for IPFX Markets (same answer format as the chart-candles Edge Function, which stays as the fallback).
     if (req.method === 'GET' && req.url.startsWith('/candles?')) {
@@ -151,6 +154,12 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse(await readBody(req, 64 * 1024) || '{}');
       const list = Array.isArray(body.e) ? body.e.slice(0, 50) : [body];
       return send(res, 200, { ok: true, r: list.map((ev) => copier.onIntent(ev)) });
+    }
+    // Frequent price-feed notes from the engine. Secret only; kept in a file here so they cost the database nothing.
+    if (req.method === 'POST' && req.url === '/feed-log') {
+      if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
+      feedLog.note(JSON.parse(await readBody(req, 4 * 1024) || '{}'));
+      return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && (req.url === '/ingest' || req.url === '/event')) {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });

@@ -3003,6 +3003,21 @@ function cleanV2Error(message: string): string {
   return labels[message.split(":")[0]] ?? message;
 }
 const v2FallbackLogged = new Map<string, number>();
+// 7 Dec 2026: this note is routine for instruments whose reference is sampled in rotation, so it goes to the hub's own
+// log (hub/feed-log.mjs), never to the database. Fire-and-forget: a price is never delayed or refused because of it.
+function noteReferenceFallback(symbol: string) {
+  if (Date.now() - (v2FallbackLogged.get(symbol) ?? 0) < 3_600_000) return;
+  v2FallbackLogged.set(symbol, Date.now());
+  const url = Deno.env.get("HUB_INGEST_URL"), secret = Deno.env.get("HUB_SECRET");
+  if (!url || !secret) return;
+  mirrorLater((async () => {
+    const r = await fetch(new URL("/feed-log", url).toString(), {
+      method: "POST", headers: { "Content-Type": "application/json", "x-hub-secret": secret },
+      body: JSON.stringify({ event: "outage", symbol, detail: "Infinity v2 reference unavailable; current IPFX spread" }), signal: AbortSignal.timeout(1500),
+    });
+    await r.body?.cancel();
+  })().catch(() => { /* the note is informational only */ }));
+}
 async function copyInfinityV2Open(db: Db, acct: Acct, trade: Tr, risk: number | null, scale: number) {
   const ownerCopy=await ongoingCopyRoute(db,acct);
   const book=ownerCopy==='off'?null:ownerCopy==='a'?'a':!autoCopyAllowed(acct)?null:await scopedCopyTestRoute(db,acct,trade.symbol) ?? (inBrainScope(acct)?await abRoute(db,acct.user_id):null);
@@ -3017,7 +3032,7 @@ async function accountQuote(db: Db, acct: Acct, symbol: string): Promise<Quote |
   if (!q || !v2Family(acct.rules_version)) return q;
   const { data: p, error } = await db.rpc("infinity_v2_price", { p_symbol: symbol });
   if (error || !p) return null;
-  if (p.fallback && Date.now()-(v2FallbackLogged.get(symbol) ?? 0)>60000) { v2FallbackLogged.set(symbol,Date.now()); mirrorLater(logFeedEvent(db, "outage", symbol, "Infinity v2 reference unavailable; current IPFX spread")); }
+  if (p.fallback) noteReferenceFallback(symbol);
   const width = Number(p.spread);
   return { ...q, bid: q.mid-width/2, ask: q.mid+width/2, spread: width };
 }
