@@ -56,13 +56,16 @@ Test memberships should be ended first. To publish the outcomes page: set `outco
 `grant execute on function public.get_programme_outcomes() to anon;`, remove its `noindex` tag and let it load without
 signing in.
 
-## 2027 fee waiver
+## Comeback fee waiver
 
 Traders sent the December 2026 inactivity email who open a trade on an Infinity challenge (not practice) after it and
-before 1 January 2027 pay no monthly fee during 2027 (`20261208100000_fee_waiver_2027.sql`).
+before 1 January 2027 pay nothing for the **first 3 months of the new fee**. It ends early if they fail a challenge
+after earning it (`20261208100000_fee_waiver_2027.sql`, `20261208110000_fee_waiver_three_months.sql`).
 
-- `fee_waiver_offers` holds who was offered it (reported by the Oracle sender) and when they qualified.
-- A trigger refuses any new membership for them until 2028 (`FEE_WAIVED`), so no checkout can start.
+- `fee_waiver_offers` holds who was offered it (reported by the Oracle sender), when they qualified and when it ended.
+- A trigger refuses a new membership while it runs (`FEE_WAIVED`), so no checkout can start.
+- **When billing is switched on, set `billing_plans.fee_starts_at`.** The 3 months count from it; while empty, the
+  waiver never runs out.
 - **Anything added later that charges, or limits access for not paying, must check `fee_waived(user_id)`.**
 - Account erasure must delete the person's row.
 

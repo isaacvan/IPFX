@@ -26,75 +26,105 @@ export function firstName(raw) {
 }
 
 // person: { email, name, traded: bool, account: 'v3' | 'old' | 'none' }
+// Layout (8 Dec): dark headline panel, a short letter, one dark rules card, a round button, dark footer.
 export function compose(person, unsubscribeUrl) {
   const name = firstName(person.name);
-  const subject = name ? `${name}, you're inactive: skip the new fee` : "You're inactive: skip the new fee";
-  const preheader = 'Trade once by 31 December and the monthly fee is waived for 2027.';
-  const eyebrow = (name ? name + ', ' : '') + (person.traded ? 'new Stage 1 rules' : 'your first trade is waiting');
+  const subject = name ? `${name}, you're inactive: 3 months free` : "You're inactive: 3 months free";
+  const preheader = 'Trade once by 31 December and your first 3 months of the new fee are free.';
   const url = person.account === 'none' ? 'https://ipfxcapital.com/start-challenge.html?type=infinity' : 'https://ipfxcapital.com/trading.html';
   const button = person.account === 'none' ? 'Start my free challenge' : person.traded ? 'Place my comeback trade' : 'Place my first trade';
   const step = person.account === 'none' ? 'No challenge account yet? Apply free, then place your trade.'
     : person.account === 'old' ? 'Press Restart Challenge in IPFX Markets to get these rules.' : '';
-  const offer = 'A monthly fee is coming in 2027. Place';
-  const tile = (big, small) => `<td width="32%" align="center" valign="top" style="background:#151a23;border-radius:8px;padding:11px 4px;"><div style="font-size:18px;font-weight:bold;color:#ffffff;">${big}</div><div style="font-size:11px;color:#9fb3c8;margin-top:2px;">${small}</div></td>`;
+  const [first, second] = person.traded ? ['Come', 'back.'] : ['Start', 'today.'];
+  const badge = person.traded ? 'COMEBACK REWARD' : 'FIRST TRADE REWARD';
+  const hello = name ? `Hi ${name},` : 'Hi,';
+  const intro = person.traded
+    ? "It's been a while since your last trade with IPFX Capital. Here is the $50,000 Stage 1, and a reward for coming back."
+    : "You have an IPFX Capital account but haven't placed a trade yet. Here is the $50,000 Stage 1, and a reward for starting.";
+  const card = 'Make $4,000 over at least 5 winning days of $250 or more. Up to $1,000 a day counts. Full size is about 13 lots on EUR/USD.';
+  const offer = 'A monthly fee is coming in 2027. Place one challenge trade by 31 December and your first 3 months are free. If you fail your challenge, the free months end.';
+  const example = '$800 of simulated profit on each of 5 days reaches the $4,000 target and passes Stage 1.';
+  const limits = 'Lose no more than $1,250 a day and stay above $47,000. At full size, a 10-pip move against you can break the daily limit.';
+  const payouts = 'Payouts come only after Stage 3, up to $700, with a $500 minimum and identity and payout checks.';
+  const why = "You're getting this because you have an IPFX Capital account.";
+  const small = 'Simulated environment. All trading is on virtual capital and no real money is traded. IPFX is not FCA-authorised. No pass or payout is guaranteed. Individual results vary.';
+
+  const logo = (size) => `<img src="https://ipfxcapital.com/assets/images/ipfx-logo-96.png" width="${size}" height="${size}" alt="" style="vertical-align:middle;border:0;border-radius:6px;"><span style="vertical-align:middle;font-size:${Math.round(size * 0.62)}px;font-weight:bold;color:#ffffff;padding-left:9px;">IPFX Capital</span>`;
+  const p = (body) => `<p style="margin:0 0 20px;font-size:16px;line-height:1.65;color:#1b1f24;">${body}</p>`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your $50,000 Stage 1</title></head>
-<body style="margin:0;padding:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1b1f24;">
+<body style="margin:0;padding:0;background:#eef0f4;font-family:Arial,Helvetica,sans-serif;color:#1b1f24;">
 <div style="display:none;max-height:0;overflow:hidden;">${preheader}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:14px 10px;"><tr><td align="center">
-<table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;background:#0a0a0c;border-radius:14px;overflow:hidden;">
-  <tr><td align="center" style="padding:28px 22px 0;color:#ffffff;">
-    <div style="font-size:13px;letter-spacing:1.5px;color:#9fb3c8;text-transform:uppercase;font-weight:bold;">${esc(eyebrow)}</div>
-    <div style="font-size:58px;font-weight:bold;line-height:1.05;margin-top:12px;">$50,000</div>
-    <div style="font-size:25px;font-weight:bold;line-height:1.3;color:#60a5fa;margin-top:8px;">Pass it in as few as 5&nbsp;days.</div>
-    <div style="font-size:14px;color:#c9d6e3;margin-top:8px;">Simulated account. Free to enter.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef0f4;"><tr><td align="center" style="padding:12px 8px;">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;">
+  <tr><td align="center" bgcolor="#0a1226" style="background:#0a1226;background-image:linear-gradient(180deg,#0a0a0c 0%,#10214a 100%);padding:34px 18px 20px;">
+    <a href="${url}" style="display:block;text-decoration:none;color:#ffffff;">
+      <div>${logo(26)}</div>
+      <div style="font-size:52px;font-weight:bold;line-height:1.1;letter-spacing:-1px;color:#ffffff;margin-top:30px;">${first} <span style="color:#60a5fa;">${second}</span></div>
+      <div style="font-size:18px;line-height:1.5;color:#c9d6e3;margin-top:12px;">A $50,000 Stage 1<br><b style="color:#ffffff;">can be passed in as few as 5 days.</b></div>
+      <table role="presentation" width="84%" cellpadding="0" cellspacing="0" style="margin-top:26px;border:1px solid #2d4a8a;border-radius:14px;background:#0d1730;"><tr><td align="center" style="padding:22px 12px;">
+        <span style="display:inline-block;background:#60a5fa;color:#061029;font-size:11px;font-weight:bold;letter-spacing:1px;border-radius:20px;padding:5px 13px;">${badge}</span>
+        <div style="font-size:30px;font-weight:bold;line-height:1.2;color:#ffffff;margin-top:14px;">3 months free</div>
+        <div style="font-size:14px;color:#c9d6e3;margin-top:8px;">No new monthly fee. One challenge trade by 31 December.<br>Ends early if your challenge fails.</div>
+      </td></tr></table>
+      <div style="font-size:10px;line-height:1.5;color:#7d8aa8;margin-top:24px;">Simulated account. Free to enter. Individual results vary.</div>
+    </a>
   </td></tr>
-  <tr><td align="center" style="padding:20px 22px 0;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="background:#2563eb;border-radius:10px;"><a href="${url}" style="display:block;color:#ffffff;text-decoration:none;font-weight:bold;padding:17px 10px;font-size:19px;">${button} &rarr;</a></td></tr></table>
-  </td></tr>
-  <tr><td style="padding:14px 22px 0;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#111c36;border:1px solid #2563eb;border-radius:10px;"><tr><td align="center" style="padding:15px 14px;color:#ffffff;">
-      <div style="font-size:19px;font-weight:bold;line-height:1.3;">Skip the new monthly fee</div>
-      <div style="font-size:14px;line-height:1.55;margin-top:6px;color:#c9d6e3;">${offer} <b style="color:#ffffff;">one challenge trade by 31 December</b> and yours is waived for the whole year.</div>
+  <tr><td style="padding:34px 26px 0;">
+    ${p(hello)}
+    ${p(intro)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b1020;border-radius:16px;"><tr><td style="padding:26px 22px;">
+      <div style="font-size:12px;font-weight:bold;letter-spacing:2px;color:#60a5fa;border-bottom:1px solid #243049;padding-bottom:14px;">STAGE 1</div>
+      <div style="font-size:23px;font-weight:bold;line-height:1.35;color:#ffffff;margin-top:20px;">$50,000 simulated.<br>No stop loss required.</div>
+      <div style="font-size:15px;line-height:1.65;color:#c9d6e3;margin-top:12px;">${card}</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;"><tr><td style="background:#15213f;border-left:4px solid #60a5fa;padding:15px 16px;font-size:15px;font-weight:bold;line-height:1.55;color:#ffffff;">${offer}</td></tr></table>
     </td></tr></table>
   </td></tr>
-  <tr><td style="padding:14px 22px 0;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      ${tile('13 lots', 'EUR/USD, about')}<td width="2%"></td>${tile('No stop', 'loss required')}<td width="2%"></td>${tile('$4,000', 'to pass')}
-    </tr></table>
+  <tr><td style="padding:28px 26px 0;">
+    ${p(`<b>For example:</b> ${example}`)}
+    ${p(`<b>The limits:</b> ${limits}`)}
+    ${p(payouts)}
+    ${step ? p(`<b>${step}</b>`) : ''}
+    ${p('Questions? Just reply to this email.')}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" bgcolor="#2563eb" style="background:#2563eb;border-radius:40px;"><a href="${url}" style="display:block;padding:20px 10px;font-size:18px;font-weight:bold;color:#ffffff;text-decoration:none;">${button} &rarr;</a></td></tr></table>
+    <div style="font-size:16px;line-height:1.65;padding:28px 0 32px;">Sincerely,<br>The IPFX Capital team</div>
   </td></tr>
-  <tr><td align="center" style="padding:18px 24px 0;color:#c9d6e3;font-size:13px;line-height:1.65;">
-    At least 5 winning days of $250+. Up to $1,000 a day counts.<br>
-    Limits: lose no more than $1,250 a day, stay above $47,000.${step ? `<br>
-    <b style="color:#ffffff;">${step}</b>` : ''}
-  </td></tr>
-  <tr><td align="center" style="padding:20px 24px 22px;color:#7d8a9c;font-size:11px;line-height:1.6;">
-    At full size, a 10-pip move against you can break the daily limit.<br>
-    Payouts come only after Stage 3, up to $700, with a $500 minimum and identity and payout checks.<br>
-    You're getting this because you have an IPFX Capital account.<br>
-    <a href="https://ipfxcapital.com/infinity.html" style="color:#9fb3c8;">Full rules</a> &middot; <a href="https://ipfxcapital.com/terms.html" style="color:#9fb3c8;">Terms</a> &middot; <a href="${esc(unsubscribeUrl)}" style="color:#9fb3c8;">Unsubscribe from news emails</a>
+  <tr><td bgcolor="#07080b" style="background:#07080b;padding:34px 26px;">
+    <div>${logo(30)}</div>
+    <div style="font-size:14px;line-height:1.6;color:#ffffff;margin-top:24px;">Sent by IPFX Capital, <a href="mailto:enquiries@ipfxcapital.com" style="color:#60a5fa;">enquiries@ipfxcapital.com</a></div>
+    <div style="font-size:13px;line-height:1.6;color:#8b95a7;margin-top:8px;">${why}</div>
+    <div style="font-size:13px;line-height:2;font-weight:bold;margin-top:18px;border-bottom:1px solid #1d2433;padding-bottom:22px;"><a href="https://ipfxcapital.com" style="color:#ffffff;text-decoration:none;">ipfxcapital.com</a> &nbsp;&middot;&nbsp; <a href="https://ipfxcapital.com/infinity.html" style="color:#ffffff;text-decoration:none;">Full rules</a> &nbsp;&middot;&nbsp; <a href="https://ipfxcapital.com/terms.html" style="color:#ffffff;text-decoration:none;">Terms</a> &nbsp;&middot;&nbsp; <a href="${esc(unsubscribeUrl)}" style="color:#ffffff;">Unsubscribe from news emails</a></div>
+    <div style="font-size:12px;line-height:1.7;color:#8b95a7;margin-top:20px;">${small}</div>
   </td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
-  const text = `${eyebrow}
+  const text = `${first} ${second}
+A $50,000 Stage 1 can be passed in as few as 5 days.
 
-$50,000. Pass it in as few as 5 days.
-Simulated account. Free to enter.
+${hello}
 
+${intro}
+
+STAGE 1
+$50,000 simulated. No stop loss required.
+${card}
+
+${offer}
+
+For example: ${example}
+The limits: ${limits}
+${payouts}
+${step ? '\n' + step + '\n' : ''}
 ${button}: ${url}
 
-SKIP THE NEW MONTHLY FEE
-${offer} one challenge trade by 31 December and yours is waived for the whole year.
+Questions? Just reply to this email.
 
-- About 13 lots on EUR/USD
-- No stop loss required
-- $4,000 to pass, over at least 5 winning days of $250+. Up to $1,000 a day counts
-- Limits: lose no more than $1,250 a day, stay above $47,000
-${step ? '\n' + step + '\n' : ''}
-At full size, a 10-pip move against you can break the daily limit.
-Payouts come only after Stage 3, up to $700, with a $500 minimum and identity and payout checks.
-You're getting this because you have an IPFX Capital account.
+Sincerely,
+The IPFX Capital team
+
+${why}
+${small}
 Full rules: https://ipfxcapital.com/infinity.html
 Terms: https://ipfxcapital.com/terms.html
 Unsubscribe from news emails: ${unsubscribeUrl}`;

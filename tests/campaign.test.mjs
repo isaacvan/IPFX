@@ -18,8 +18,8 @@ const person = (email, o = {}) => ({ email, name: 'sam lee', traded: true, accou
 const batch = (store, send, o = {}) => sendBatch({ store, env, count: 100, send, now: () => NOW, pause: async () => {}, ...o });
 
 test('subject names inactivity; the button and next step match where the trader is', () => {
-  assert.equal(compose(person('a@b.co'), '#').subject, "Sam, you're inactive: skip the new fee");
-  assert.equal(compose(person('a@b.co', { name: '' }), '#').subject, "You're inactive: skip the new fee");
+  assert.equal(compose(person('a@b.co'), '#').subject, "Sam, you're inactive: 3 months free");
+  assert.equal(compose(person('a@b.co', { name: '' }), '#').subject, "You're inactive: 3 months free");
   const old = compose(person('a@b.co'), '#').text, fresh = compose(person('a@b.co', { traded: false, account: 'v3' }), '#').text;
   const none = compose(person('a@b.co', { traded: false, account: 'none' }), '#').text;
   assert.match(old, /Place my comeback trade: https:\/\/ipfxcapital\.com\/trading\.html/);
@@ -27,7 +27,10 @@ test('subject names inactivity; the button and next step match where the trader 
   assert.match(fresh, /Place my first trade/);
   assert.doesNotMatch(fresh, /Restart Challenge|comeback/);
   assert.match(none, /Start my free challenge: https:\/\/ipfxcapital\.com\/start-challenge\.html\?type=infinity/);
-  for (const t of [old, fresh, none]) assert.match(t, /one challenge trade by 31 December[^]*Payouts come only after Stage 3/);
+  for (const t of [old, fresh, none]) {
+    assert.match(t, /one challenge trade by 31 December and your first 3 months are free\. If you fail your challenge, the free months end[^]*Payouts come only after Stage 3/);
+    assert.doesNotMatch(t, /whole year|waived for 2027/);
+  }
 });
 
 test('only something that looks like a name is used', () => {
