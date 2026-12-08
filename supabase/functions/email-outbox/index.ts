@@ -10,11 +10,17 @@ import { emailShell, render } from "../_shared/lifecycle-email.ts";
 import { pickProvider, sendEmail } from "../_shared/mail-provider.mjs";
 import { blockedBySuppression, isMarketing, normEmail, unsubscribeLinks } from "../_shared/email-suppression.mjs";
 
-const TEMPLATES = ["infinity_v2_launch", "infinity_comeback", "infinity_monthly_restart_v2", "infinity_approved_v2", "infinity_approved", "infinity_monthly_restart", "infinity_breach_notice", "infinity_account_reinstated", "infinity_stop_rule_restart", "infinity_account_unlocked_fault", "ipfx_mobile_coming", "data_erasure_confirmation", "ipfx_phone_early_access", "infinity_v3_launch", "ipfx_phone_ready",
+const TEMPLATES = ["infinity_v2_launch", "infinity_comeback", "infinity_monthly_restart_v2", "infinity_approved_v2", "infinity_approved", "infinity_monthly_restart", "infinity_breach_notice", "infinity_account_reinstated", "infinity_stop_rule_restart", "infinity_account_unlocked_fault", "ipfx_mobile_coming", "data_erasure_confirmation", "ipfx_phone_early_access", "infinity_v3_launch", "ipfx_phone_ready", "ipfx_comeback_50k",
   // Membership billing (written notices about a subscription; never marketing).
-  "billing_welcome", "billing_renewal_reminder", "billing_cancelled", "billing_refund", "billing_payment_failed"];
+  "billing_welcome", "billing_renewal_reminder", "billing_cancelled", "billing_refund", "billing_payment_failed",
+  // Monthly automatic restart on Infinity v3.
+  "infinity_monthly_restart_v3"];
 // Emails that only make sense while the trader has an active Infinity account.
 const NEEDS_ACTIVE = ["infinity_approved_v2", "infinity_monthly_restart_v2", "infinity_approved", "infinity_monthly_restart", "infinity_account_reinstated", "infinity_account_unlocked_fault"];
+NEEDS_ACTIVE.push("infinity_monthly_restart_v3");
+
+// Written but not approved for traders: only owner test rows (payload.test) are sent.
+const TEST_ONLY = ["ipfx_comeback_50k"];
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -48,12 +54,14 @@ Deno.serve(async (req) => {
   const live = Deno.env.get("EMAIL_OUTBOX_LIVE") === "1";
   // Owner tests first, then time-sensitive notices (breach / restart), then the approval backlog; oldest first within each.
   // deno-lint-ignore no-explicit-any
-  const rank = (r: any) => (r.payload?.test ? 3 : 0) + (r.template_key === "infinity_breach_notice" || r.template_key === "infinity_monthly_restart" || r.template_key === "infinity_monthly_restart_v2" || r.template_key === "infinity_account_reinstated" || r.template_key === "infinity_stop_rule_restart" || r.template_key === "infinity_account_unlocked_fault" ? 2 : 0 - (r.template_key === "infinity_comeback" || r.template_key === "ipfx_mobile_coming" || r.template_key === "ipfx_phone_early_access" ? 1 : 0));
+  const rank = (r: any) => (r.payload?.test ? 3 : 0) + (r.template_key === "infinity_breach_notice" || r.template_key === "infinity_monthly_restart" || r.template_key === "infinity_monthly_restart_v2" || r.template_key === "infinity_monthly_restart_v3" || r.template_key === "infinity_account_reinstated" || r.template_key === "infinity_stop_rule_restart" || r.template_key === "infinity_account_unlocked_fault" ? 2 : 0 - (r.template_key === "infinity_comeback" || r.template_key === "ipfx_mobile_coming" || r.template_key === "ipfx_phone_early_access" ? 1 : 0));
   // deno-lint-ignore no-explicit-any
   // Marketing emails wait until the unsubscribe secret is set, so none ever goes out without a working opt-out.
   const list = (rows ?? []).filter((r: any) => live || r.payload?.test === true)
     // deno-lint-ignore no-explicit-any
     .filter((r: any) => unsubSecret || !isMarketing(r.template_key))
+    // deno-lint-ignore no-explicit-any
+    .filter((r: any) => !TEST_ONLY.includes(r.template_key) || r.payload?.test === true)
     // deno-lint-ignore no-explicit-any
     .sort((a: any, b: any) => rank(b) - rank(a));
 
@@ -150,8 +158,16 @@ Deno.serve(async (req) => {
           skipped++;continue;
         }
       }
+      if (row.template_key === "ipfx_comeback_50k") {
+        // Full-page come-back email: first name in the subject and greeting, and a working unsubscribe link.
+        vars.first_name = name.trim().split(/\s+/)[0];
+        if (!String(vars.unsubscribe_link ?? "").startsWith("https://")) {
+          await db.from("email_events").update({status:"skipped",error_message:"Come-back email needs the recipient's https unsubscribe link"}).eq("id",row.id);
+          skipped++;continue;
+        }
+      }
       const subject = render(tmpl.subject, vars);
-      const html = row.template_key === "infinity_v2_launch" || row.template_key === "infinity_comeback" || row.template_key === "infinity_v3_launch" || row.template_key === "ipfx_phone_ready" ? render(tmpl.body_html,vars,true) : emailShell(subject, tmpl.preheader, render(tmpl.body_html, vars, true));
+      const html = row.template_key === "infinity_v2_launch" || row.template_key === "infinity_comeback" || row.template_key === "infinity_v3_launch" || row.template_key === "ipfx_comeback_50k" || row.template_key === "ipfx_phone_ready" ? render(tmpl.body_html,vars,true) : emailShell(subject, tmpl.preheader, render(tmpl.body_html, vars, true));
       const text = render(tmpl.body_text, vars);
       const result = await sendEmail({
         from: env.EMAIL_FROM ?? "IPFX Capital <enquiries@ipfxcapital.com>",

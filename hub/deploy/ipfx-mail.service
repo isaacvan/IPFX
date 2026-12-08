@@ -1,0 +1,25 @@
+[Unit]
+Description=IPFX mail (unsubscribe page for emails sent from this server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ipfxhub
+WorkingDirectory=/opt/ipfx-mail/hub
+EnvironmentFile=/etc/ipfx-hub.env
+EnvironmentFile=/etc/ipfx-mail.env
+ExecStart=/usr/local/bin/node /opt/ipfx-mail/hub/campaign.mjs serve
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=200M
+CPUQuota=25%
+StateDirectory=ipfx-mail
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

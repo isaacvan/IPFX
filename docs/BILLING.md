@@ -56,6 +56,16 @@ Test memberships should be ended first. To publish the outcomes page: set `outco
 `grant execute on function public.get_programme_outcomes() to anon;`, remove its `noindex` tag and let it load without
 signing in.
 
+## 2027 fee waiver
+
+Traders sent the December 2026 inactivity email who open a trade on an Infinity challenge (not practice) after it and
+before 1 January 2027 pay no monthly fee during 2027 (`20261208100000_fee_waiver_2027.sql`).
+
+- `fee_waiver_offers` holds who was offered it (reported by the Oracle sender) and when they qualified.
+- A trigger refuses any new membership for them until 2028 (`FEE_WAIVED`), so no checkout can start.
+- **Anything added later that charges, or limits access for not paying, must check `fee_waived(user_id)`.**
+- Account erasure must delete the person's row.
+
 ## Before real money
 
 - Subscription terms published. Terms 2.6 say Infinity entry is free (clauses 4.6 and 6.1).

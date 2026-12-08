@@ -12,6 +12,7 @@
     ACKNOWLEDGEMENT_REQUIRED: 'Please tick all three boxes.',
     PLAN_CHANGED: 'The price or terms changed. Please check them again.',
     ALREADY_SUBSCRIBED: 'You already have a membership.',
+    FEE_WAIVED: 'Your monthly fee is waived until 31 December 2027. There is nothing to pay.',
     COOLING_OFF_OVER: 'The 14-day cooling-off period has ended. You can still cancel at the end of the month.',
     NOTHING_TO_RESUME: 'There is no cancellation to undo.',
     NO_TEST_SUBSCRIPTION: 'Subscribe first (test mode), then try this.',
