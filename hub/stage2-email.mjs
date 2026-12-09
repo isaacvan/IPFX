@@ -1,13 +1,16 @@
 // "Stage 2 just got simpler" email (Terms 2.9, 9 Dec 2026), sent from the Oracle server through Amazon SES.
-// Only a test command exists: it sends one copy to the address given and nowhere else. A send to traders needs the
-// owner's yes and its own command.
+// The owner approved the send to active Stage 1 traders on 9 Dec 2026. The list is people.json in STAGE2_STATE
+// (default /var/lib/ipfx-mail-stage2), exported from the database with the do-not-email list; sent.log stops repeats.
 //
 //   node stage2-email.mjs preview                 print the HTML
 //   node stage2-email.mjs test you@example.com    send one copy to that address only
+//   node stage2-email.mjs status                  what is loaded, sent and left
+//   node stage2-email.mjs send --really-send      send to everyone left on the list
 import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { sendEmail, pickProvider } from '../supabase/functions/_shared/mail-provider.mjs';
-import { signUnsubToken } from '../supabase/functions/_shared/email-suppression.mjs';
-import { BASE, firstName } from './campaign.mjs';
+import { signUnsubToken, normEmail } from '../supabase/functions/_shared/email-suppression.mjs';
+import { BASE, firstName, Store } from './campaign.mjs';
 
 export function compose(person, unsubscribeUrl) {
   const name = firstName(person.name);
@@ -20,7 +23,7 @@ export function compose(person, unsubscribeUrl) {
   const card = 'Make $10,000 (10%) over at least 10 winning days of $500 or more. Up to $1,000 a day counts. Your 3 best trades can make up at most half of your profit, so steady trading passes.';
   const gone = 'No stop loss needed, no risk limit per trade, no minimum number of trades and no consistency score. Stage 3 no longer needs a lifetime score.';
   const limits = 'Lose no more than $2,000 a day and stay above $94,000. Trades close for the weekend on Friday at 20:45 UTC.';
-  const yours = 'This applies to every Stage 2 opened from 10 December, so when you pass Stage 1 you start the new Stage 2. A Stage 2 that is already open keeps its rules.';
+  const yours = 'This applies to every Stage 2 opened from 10 December, so when you pass Stage 1 you start the new Stage 2. If you would rather keep the earlier Stage 2, just reply to this email before you pass Stage 1 and we will keep it for your run.';
   const payouts = 'Your 85% profit share is unchanged. Payouts come after Stage 3, up to $700, with a $500 minimum and identity and payout checks.';
   const why = "You're getting this because you have an Infinity Challenge account with IPFX Capital.";
   const small = 'Simulated environment. All trading is on virtual capital and no real money is traded. IPFX is not FCA-authorised. No pass or payout is guaranteed. Individual results vary.';
@@ -55,7 +58,7 @@ export function compose(person, unsubscribeUrl) {
     ${p(`<b>The limits:</b> ${limits}`)}
     ${p(`<b>Your run:</b> ${yours}`)}
     ${p(payouts)}
-    ${p('The full rules are on the <a href="https://ipfxcapital.com/infinity.html" style="color:#2563eb;">Infinity page</a> and in our <a href="https://ipfxcapital.com/terms.html" style="color:#2563eb;">Terms</a> (version 2.9). Questions? Just reply to this email.')}
+    ${p('The full rules are on the <a href="https://ipfxcapital.com/infinity.html" style="color:#2563eb;">Infinity page</a> and in our <a href="https://ipfxcapital.com/terms.html" style="color:#2563eb;">Terms</a> (version 2.10). Questions? Just reply to this email.')}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" bgcolor="#2563eb" style="background:#2563eb;border-radius:40px;"><a href="${url}" style="display:block;padding:20px 10px;font-size:18px;font-weight:bold;color:#ffffff;text-decoration:none;">${button}</a></td></tr></table>
     <div style="font-size:16px;line-height:1.65;padding:28px 0 32px;">Good trading,<br>The IPFX Capital team</div>
   </td></tr>
@@ -101,22 +104,61 @@ Unsubscribe from news emails: ${unsubscribeUrl}`;
   return { subject, html, text };
 }
 
+function message(person, url, env, template) {
+  return {
+    ...compose(person, url),
+    from: env.EMAIL_FROM || 'IPFX Capital <enquiries@ipfxcapital.com>',
+    replyTo: env.SUPPORT_EMAIL || 'enquiries@ipfxcapital.com',
+    headers: { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    tags: { template },
+  };
+}
+
+// people.json: { at, people: [{ email, name }], suppressed: [emails] }. Also honours the main mail service's unsubscribes.
+export function load(store, mainStore) {
+  const list = store.json('people.json', { at: null, people: [], suppressed: [] });
+  const blocked = new Set([...list.suppressed, ...mainStore.lines('unsubscribed.log')].map(normEmail));
+  const done = new Set(store.lines('sent.log').map((l) => normEmail(l.split('\t')[0])));
+  const seen = new Set();
+  const left = list.people.filter((p) => {
+    const e = normEmail(p.email);
+    if (!e || blocked.has(e) || done.has(e) || seen.has(e)) return false;
+    seen.add(e); return true;
+  });
+  return { ...list, blocked, done, left };
+}
+
+// The line is written before the send, so a crash can skip one person but never email anyone twice.
+export async function sendAll({ store, mainStore, env, send = sendEmail, pause = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
+  const { left } = load(store, mainStore);
+  let sent = 0, failed = 0, inARow = 0;
+  for (const person of left) {
+    const email = normEmail(person.email);
+    const url = `${BASE}?t=${await signUnsubToken(email, env.CAMPAIGN_UNSUB_SECRET)}`;
+    store.append('sent.log', `${email}\t${new Date().toISOString()}`);
+    const r = await send({ ...message(person, url, env, 'stage2_simple_2026_12'), to: email }, env);
+    if (r.ok) { sent++; inARow = 0; } else {
+      failed++; inARow++; store.append('failed.log', `${email}\t${r.error}`); log('failed', r.error);
+      if (r.retryable || inARow >= 5) break;
+    }
+    await pause(200);
+  }
+  return { sent, failed, left: left.length - sent - failed };
+}
+
 async function main() {
   const env = process.env, [cmd, a] = process.argv.slice(2);
+  const store = new Store(env.STAGE2_STATE || '/var/lib/ipfx-mail-stage2'), mainStore = new Store(env.STATE_DIRECTORY || '/var/lib/ipfx-mail');
   if (cmd === 'preview') return console.log(compose({ name: 'Paul' }, '#').html);
+  if (cmd === 'status') { const s = load(store, mainStore); return console.log({ listFrom: s.at, onList: s.people.length, sent: s.done.size, left: s.left.length, blocked: s.blocked.size }); }
+  if (pickProvider(env) !== 'ses') { console.error('Amazon SES keys are not set on this server'); process.exit(1); }
   if (cmd === 'test' && a) {
-    if (pickProvider(env) !== 'ses') { console.error('Amazon SES keys are not set on this server'); process.exit(1); }
     const url = `${BASE}?t=${await signUnsubToken(a, env.CAMPAIGN_UNSUB_SECRET)}`;
-    const r = await sendEmail({
-      ...compose({ name: 'Paul' }, url), to: a,
-      from: env.EMAIL_FROM || 'IPFX Capital <enquiries@ipfxcapital.com>',
-      replyTo: env.SUPPORT_EMAIL || 'enquiries@ipfxcapital.com',
-      headers: { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-      tags: { template: 'stage2_simple_2026_12_test' },
-    }, env);
+    const r = await sendEmail({ ...message({ name: 'Paul' }, url, env, 'stage2_simple_2026_12_test'), to: a }, env);
     return console.log(r.ok ? `sent to ${a}` : r.error);
   }
-  console.error('usage: stage2-email.mjs preview|test <email>');
+  if (cmd === 'send' && a === '--really-send') return console.log(await sendAll({ store, mainStore, env, log: console.log }));
+  console.error('usage: stage2-email.mjs preview|test <email>|status|send --really-send');
   process.exit(1);
 }
 
