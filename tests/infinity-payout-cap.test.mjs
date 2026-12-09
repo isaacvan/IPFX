@@ -120,7 +120,7 @@ test('Stage 2 rule set B stays in the migration and Terms for v1 runs; pages and
   assert.match(terms, /best trading day may not exceed 35% of total positive daily profit\.<\/li>\n\s*<li><strong>Maximum Risk per Trade:<\/strong> 0\.35% of starting balance \(\$17\.50\)/);
   // Pages and chatbot now state Infinity v3 Stage 2 (runs from 30 November 2026); the Terms above keep rule set B for v1 runs.
   // From 10 Dec 2026 (Terms 2.8) new runs get the simple Stage 2; pages say so and note that earlier runs keep theirs.
-  assert.match(read('infinity.html'), /Your <strong>3 best trades<\/strong> can make at most half of your profit[\s\S]{0,600}earlier runs keep the Stage 2 they started with/);
+  assert.match(read('infinity.html'), /Your <strong>3 best trades<\/strong> can make at most half of your profit[\s\S]{0,600}including from runs that started earlier; a Stage 2 already open keeps its rules/);
   assert.match(read('start-challenge.html'), /<td>Best day \/ top 3 wins \(max share of profit\)<\/td><td>None<\/td><td>None \/ 50%<\/td><td>35% \/ 40%<\/td>/);
   assert.match(read('start-challenge.html'), /<td>Consistency score \(per trading day\)<\/td><td>None<\/td><td>None<\/td><td>1\.5 this stage<\/td>/);
   assert.match(read('supabase/seed/support_kb.json'), /No single day over \*\*35%\*\* of your counted profit/);

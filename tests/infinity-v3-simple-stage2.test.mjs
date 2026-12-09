@@ -1,4 +1,4 @@
-// Infinity v3 simple Stage 2 (Terms 2.8, 9 Dec 2026), real SQL in PGlite. Needs DEMO_TEST_DEPS like the other v2 database tests.
+// Infinity v3 simple Stage 2 (Terms 2.8/2.9, 9 Dec 2026), real SQL in PGlite. Needs DEMO_TEST_DEPS like the other v2 database tests.
 // The migration's amendments take effect on 10 Dec 2026 00:00 UTC; the tests add the same patches effective now, so they
 // behave the same before and after that date.
 import test from 'node:test';
@@ -24,6 +24,7 @@ async function setup() {
   await db.exec(sqlFile('20261201110000_infinity_v3_stage1_min_days'));
   await db.exec(sqlFile('20261201114000_infinity_v3_rules_now_in_status'));
   await db.exec(sqlFile('20261209120000_infinity_v3_simple_stage2'));
+  await db.exec(sqlFile('20261209130000_simple_stage2_for_all_runs'));
   return env;
 }
 // The dated amendments from the migration, made effective now (inserting is allowed; the table is append-only).
@@ -45,19 +46,15 @@ test('the migration dates both amendments 10 Dec 2026 00:00 UTC and leaves the f
   } finally { await db.close(); }
 });
 
-test('a run started before the change keeps its $5,000 Stage 2 even when Stage 2 opens later; a new run gets the simple $100,000 stage', { skip }, async () => {
+test('every Stage 2 opened after the change is the simple $100,000 stage, even from an older run; a Stage 2 already open keeps its rules', { skip }, async () => {
   const { db, account } = await setup();
   try {
     const s1 = await account({ version: 'infinity_v3' });
+    await backdate(db, s1.id); // a run that started 60 days ago
+    const before = await acct(db, (await account({ version: 'infinity_v3', stage: 2, parent: s1.id })).id); // opened before the change
     await effectiveNow(db);
-    // the same Stage 1 seen as a run that started 60 days ago, then as one that started now
-    await backdate(db, s1.id);
-    const before = await acct(db, (await account({ version: 'infinity_v3', stage: 2, parent: s1.id })).id);
-    await db.exec(`alter table trading_accounts disable trigger infinity_v2_assign_version;
-      update trading_accounts set rules_effective_at=clock_timestamp() where id='${s1.id}';
-      alter table trading_accounts enable trigger infinity_v2_assign_version;`);
-    const after = await acct(db, (await account({ version: 'infinity_v3', stage: 2, parent: s1.id })).id);
-    assert.equal(Number(before.starting_balance), 5000);
+    const after = await acct(db, (await account({ version: 'infinity_v3', stage: 2, parent: s1.id })).id); // opened after it
+    assert.equal(Number(before.starting_balance), 5000, 'a Stage 2 already open keeps its rules');
     assert.equal(before.infinity_rules_snapshot.stage_score, 1.5);
     assert.deepEqual([after.starting_balance, after.balance, after.profit_target_pct, after.daily_loss_pct, after.max_drawdown_pct].map(Number), [100000, 100000, 10, 2, 6]);
     assert.equal(after.drawdown_mode, 'static');
@@ -70,13 +67,12 @@ test('a run started before the change keeps its $5,000 Stage 2 even when Stage 2
     // Stage 1 is unchanged
     const now = (await db.query('select public.infinity_v3_rules_now() r')).rows[0].r;
     assert.deepEqual([now.stages['1'].starting_balance, now.stages['1'].target_pct, now.stages['2'].starting_balance], [50000, 8, 100000]);
-    // Stage 3 of the new run has no lifetime score; everything else stays. The old run's Stage 3 keeps it.
-    const s3 = await acct(db, (await account({ version: 'infinity_v3', stage: 3, parent: after.id })).id);
-    assert.equal(s3.infinity_rules_snapshot.lifetime_score, null);
-    assert.equal(s3.infinity_rules_snapshot.stage_score, 1.5); assert.equal(s3.infinity_rules_snapshot.min_counted_trades, 60);
-    await backdate(db, s1.id);
-    const oldS3 = await acct(db, (await account({ version: 'infinity_v3', stage: 3, parent: before.id })).id);
-    assert.equal(oldS3.infinity_rules_snapshot.lifetime_score, 3.0);
+    // Any Stage 3 opened after the change has no lifetime score, including one reached from the old $5,000 Stage 2.
+    for (const parent of [after, before]) {
+      const s3 = await acct(db, (await account({ version: 'infinity_v3', stage: 3, parent: parent.id })).id);
+      assert.equal(s3.infinity_rules_snapshot.lifetime_score, null);
+      assert.equal(s3.infinity_rules_snapshot.stage_score, 1.5); assert.equal(s3.infinity_rules_snapshot.min_counted_trades, 60);
+    }
   } finally { await db.close(); }
 });
 
