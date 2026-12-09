@@ -97,6 +97,18 @@ test('Terms 2.10: a trader on an older run who asked to keep the earlier Stage 2
   } finally { await db.close(); }
 });
 
+test('Terms 2.11: the same amendments also take effect 9 Dec 2026 14:30 UTC', { skip }, async () => {
+  const { db } = await setup();
+  try {
+    await db.exec(sqlFile('20261209143000_simple_stage2_starts_now'));
+    await db.exec(sqlFile('20261209143000_simple_stage2_starts_now')); // safe to run twice
+    const rows = (await db.query("select stage, effective_at, patch from infinity_rules_amendments where note like '%starts 9 Dec 14:30%' order by stage")).rows;
+    assert.deepEqual(rows.map(r => [r.stage, new Date(r.effective_at).toISOString()]), [[2, '2026-12-09T14:30:00.000Z'], [3, '2026-12-09T14:30:00.000Z']]);
+    const later = (await db.query("select stage, patch from infinity_rules_amendments where effective_at='2026-12-10 00:00:00+00' order by stage")).rows;
+    assert.deepEqual(rows.map(r => r.patch), later.map(r => r.patch));
+  } finally { await db.close(); }
+});
+
 test('simple Stage 2 pass: 10% counted at up to 1% a day, 10 winning days of 0.5%, best 3 trades at most half, identity', { skip }, async () => {
   const { db, account } = await setup();
   try {
