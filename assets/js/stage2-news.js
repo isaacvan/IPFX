@@ -1,5 +1,6 @@
-/* "Your Stage 2 is now the new $100,000 Stage 2" (Terms 2.11, 9 Dec 2026): a one-time pop-up in IPFX Markets for the one
-   trader whose open Stage 2 was moved to the new rules. Only a one-way hash of that account id is kept here.
+/* "Stage 2 just got simpler" (Terms 2.11, 9 Dec 2026): a one-time pop-up in IPFX Markets for every Infinity v3 trader
+   on Stage 1 or 2. The one trader whose open Stage 2 was moved to the new rules (matched by a one-way hash of the
+   account id, so no id is in this public code) gets their own wording.
    Shown once per browser; closed with Got it, the x, Esc or a click outside. */
 (() => {
   'use strict';
@@ -39,8 +40,18 @@
 #ipfxS2News .s2n-link:hover{text-decoration:underline}
 @media (max-width:420px){#ipfxS2News h2{font-size:19px}#ipfxS2News .s2n-chip b{font-size:15px}}`;
 
-  function show(a) {
+  const TEXT = {
+    upcoming: { title: 'Stage 2 just got simpler', sub: "When you pass Stage 1, your Stage 2 works just like Stage 1, on a much bigger account.",
+      note: 'Stage 3 no longer needs a lifetime score, and your 85% profit share and payouts are unchanged. Run started before 9 December 14:30 UTC and prefer the earlier $5,000 Stage 2? Email enquiries@ipfxcapital.com before you pass Stage 1.' },
+    switched: { title: 'Your Stage 2 just got simpler', sub: "We've moved your account to the new Stage 2. It works just like Stage 1, on a much bigger account.",
+      note: 'You start fresh: your earlier Stage 2 trades no longer count. Stage 3 no longer needs a lifetime score, and your 85% profit share and payouts are unchanged.' },
+    current: { title: 'Your Stage 2 is the new, simpler Stage 2', sub: 'It works just like Stage 1, on a much bigger account.',
+      note: 'Stage 3 no longer needs a lifetime score, and your 85% profit share and payouts are unchanged.' },
+  };
+
+  function show(a, kind = 'upcoming') {
     if (document.getElementById('ipfxS2News')) return;
+    const t = TEXT[kind] || TEXT.upcoming;
     const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
     const box = document.createElement('div');
     box.id = 'ipfxS2News';
@@ -49,8 +60,8 @@
   <button type="button" class="s2n-x" aria-label="Close">&times;</button>
   <div class="s2n-top">
     <span class="s2n-tag">RULES UPDATE</span>
-    <h2 id="s2nTitle">Your Stage 2 just got simpler</h2>
-    <p class="s2n-sub">We've moved your account to the new Stage 2. It works just like Stage 1, on a much bigger account.</p>
+    <h2 id="s2nTitle">${t.title}</h2>
+    <p class="s2n-sub">${t.sub}</p>
   </div>
   <div class="s2n-chips">
     <div class="s2n-chip"><b>$100K</b><span>account</span></div>
@@ -71,7 +82,7 @@
     </ul>
     <p class="s2n-h">GONE</p>
     <div class="s2n-gone"><span>&#10003; Stop-loss rule</span><span>&#10003; Risk limit</span><span>&#10003; Minimum trades</span><span>&#10003; Consistency score</span></div>
-    <p class="s2n-note">You start fresh: your earlier Stage 2 trades no longer count. Stage 3 no longer needs a lifetime score, and your 85% profit share and payouts are unchanged.</p>
+    <p class="s2n-note">${t.note}</p>
   </div>
   <div class="s2n-foot">
     <button type="button" class="s2n-ok">Got it</button>
@@ -89,8 +100,14 @@
     box.querySelector('.s2n-ok').focus();
   }
 
-  // Only the switched Stage 2 account, once it has loaded.
-  const due = async (a) => !!(a && a.id && a.challenge_type === 'infinity' && a.rules_version === 'infinity_v3' && a.stage === 2 && a.status === 'active' && TARGETS.has(await hash(a.id)));
+  // Which wording an account gets, or null: every active Infinity v3 Stage 1 or 2 account, once it has loaded.
+  const kindFor = async (a) => {
+    if (!(a && a.id && a.challenge_type === 'infinity' && a.rules_version === 'infinity_v3' && a.status === 'active')) return null;
+    if (a.stage === 1) return 'upcoming';
+    if (a.stage === 2) return TARGETS.has(await hash(a.id)) ? 'switched' : 'current';
+    return null;
+  };
+  const due = async (a) => (await kindFor(a)) !== null;
   // Keeps watching (the trader may open IPFX Demo first and switch to the challenge later) until it has been shown.
   let checked = '';
   const timer = setInterval(async () => {
@@ -98,7 +115,8 @@
     const a = account();
     if (!a || a.id === checked) return;
     checked = a.id;
-    if (await due(a)) { clearInterval(timer); show(a); }
+    const kind = await kindFor(a);
+    if (kind) { clearInterval(timer); show(a, kind); }
   }, 2000);
-  window.IPFXStage2News = { show, due, KEY };
+  window.IPFXStage2News = { show, due, kindFor, KEY };
 })();
