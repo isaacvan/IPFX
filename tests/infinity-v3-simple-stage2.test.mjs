@@ -25,6 +25,7 @@ async function setup() {
   await db.exec(sqlFile('20261201114000_infinity_v3_rules_now_in_status'));
   await db.exec(sqlFile('20261209120000_infinity_v3_simple_stage2'));
   await db.exec(sqlFile('20261209130000_simple_stage2_for_all_runs'));
+  await db.exec(sqlFile('20261209140000_stage2_keep_old_on_request'));
   return env;
 }
 // The dated amendments from the migration, made effective now (inserting is allowed; the table is append-only).
@@ -73,6 +74,26 @@ test('every Stage 2 opened after the change is the simple $100,000 stage, even f
       assert.equal(s3.infinity_rules_snapshot.lifetime_score, null);
       assert.equal(s3.infinity_rules_snapshot.stage_score, 1.5); assert.equal(s3.infinity_rules_snapshot.min_counted_trades, 60);
     }
+  } finally { await db.close(); }
+});
+
+test('Terms 2.10: a trader on an older run who asked to keep the earlier Stage 2 gets it; a run started after the change does not', { skip }, async () => {
+  const { db, account } = await setup();
+  try {
+    const s1 = await account({ version: 'infinity_v3' });
+    await backdate(db, s1.id);
+    await effectiveNow(db);
+    await db.query('insert into infinity_stage2_keep_old(user_id) values($1)', [uid]);
+    const kept = await acct(db, (await account({ version: 'infinity_v3', stage: 2, parent: s1.id })).id);
+    assert.equal(Number(kept.starting_balance), 5000, 'older run + request: earlier Stage 2');
+    assert.equal(kept.infinity_rules_snapshot.stage_score, 1.5); assert.equal(kept.require_stop_loss, true);
+    const s3 = await acct(db, (await account({ version: 'infinity_v3', stage: 3, parent: kept.id })).id);
+    assert.equal(s3.infinity_rules_snapshot.lifetime_score, null, 'Stage 3 still drops the lifetime score');
+    await db.exec(`alter table trading_accounts disable trigger infinity_v2_assign_version;
+      update trading_accounts set rules_effective_at=clock_timestamp() where id='${s1.id}';
+      alter table trading_accounts enable trigger infinity_v2_assign_version;`);
+    const fresh = await acct(db, (await account({ version: 'infinity_v3', stage: 2, parent: s1.id })).id);
+    assert.equal(Number(fresh.starting_balance), 100000, 'a run started after the change gets the simple Stage 2 even with a request');
   } finally { await db.close(); }
 });
 
