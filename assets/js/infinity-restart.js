@@ -170,7 +170,7 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
   function viewRulesV3() {
     const r=status.v3_rules, ss=r.stages, money=v=>'$'+Number(v).toLocaleString('en-US');
     const cells=fn=>[1,2,3,4].map(i=>'<td>'+fn(ss[String(i)],i)+'</td>').join('');
-    const s1=ss['1'];
+    const s1=ss['1'], s2=ss['2'], simple2=s2.one_step===true;
     const table='<tr><td>Account</td>'+cells((s,i)=>money(s.starting_balance)+(i===4?' default':''))+'</tr>'+
       '<tr><td>Profit target</td>'+cells(s=>s.target_pct?s.target_pct+'%':'—')+'</tr>'+
       '<tr><td>Counted trades / days</td>'+cells(s=>s.min_counted_trades?s.min_counted_trades+' / '+s.min_trading_days+' days':s.min_trading_days?s.min_trading_days+' winning days':'—')+'</tr>'+
@@ -188,8 +188,10 @@ body.light .rs-note{background:#fff;box-shadow:0 14px 40px rgba(15,23,42,.18)}`;
           <li>Stage 1 is one step: reach ${s1.target_pct}% with no stop loss or risk limit needed. Only ${s1.daily_profit_cap_pct}% of profit a day counts toward the target.</li>${s1.min_trading_days?`
           <li>Stage 1 also needs at least ${s1.min_trading_days} winning days: UTC days with at least ${s1.min_day_profit_pct}% closed profit each.</li>`:''}
           <li>Stage 1 size limits: ${s1.max_lots_per_order} lots per order (${s1.max_lots_per_order_symbols?.XAUUSD||20} on gold), ${s1.max_open_and_pending} open positions and pending orders.</li>
-          <li>Stages 2 and 3: stop loss on every trade, ${ss['2'].risk_pct}% risk, at least ${ss['2'].min_trading_days} and ${ss['3'].min_trading_days} trading days, a score worked out per trading day, and no lucky single day or handful of wins.</li>
-          <li>Stages 2 and 3: pauses after losses and stop-outs, and no trading ${ss['2'].news_blackout_minutes} minutes either side of high-impact news.</li>
+          ${simple2?`<li>Stage 2 works like Stage 1 on ${money(s2.starting_balance)}: reach ${s2.target_pct}% with up to ${s2.daily_profit_cap_pct}% a day counted, over at least ${s2.min_trading_days} winning days of ${s2.min_day_profit_pct}% each. Your 3 best trades can make at most ${Math.round(s2.top3_share*100)}% of the profit. No stop loss or risk limit needed.</li>
+          <li>Stage 2: ${s2.daily_loss_pct}% daily loss, ${s2.max_drawdown_pct}% fixed drawdown${s2.no_weekend_holding?', and no weekend holding: open trades close at Friday 20:45 UTC':''}.</li>
+          <li>Stage 3: stop loss on every trade, ${ss['3'].risk_pct}% risk, at least ${ss['3'].min_counted_trades} counted trades over ${ss['3'].min_trading_days} trading days, a score worked out per trading day, pauses after losses and no trading ${ss['3'].news_blackout_minutes} minutes either side of high-impact news.</li>`:`<li>Stages 2 and 3: stop loss on every trade, ${s2.risk_pct}% risk, at least ${s2.min_trading_days} and ${ss['3'].min_trading_days} trading days, a score worked out per trading day, and no lucky single day or handful of wins.</li>
+          <li>Stages 2 and 3: pauses after losses and stop-outs, and no trading ${s2.news_blackout_minutes} minutes either side of high-impact news.</li>`}
           <li>Stage 4 is agreed with you, with rules more lenient than Stage 3.</li>
           <li>One new Stage 1 each calendar month.</li>
         </ul>

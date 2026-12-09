@@ -14,7 +14,8 @@
  const fmt=(n,d=2)=>Number(n||0).toFixed(d);
  // Overall consistency score: every counted trade in this Infinity v2 run, across stages (server: run_score / run_n).
  const overall=p=>({n:Number(p?.run_n??p?.n??0),score:Number(p?.run_score??p?.combined_score??p?.score??0)});
- const needed=r=>r?.lifetime_score??r?.combined_score??r?.stage_score??null;
+ // A v3 Stage 3 opened from 10 Dec 2026 has no lifetime score (Terms 2.8): its stage score is shown in the requirements instead.
+ const needed=r=>r&&('lifetime_score' in r)&&r.lifetime_score===null&&r.stage_score!=null?null:r?.lifetime_score??r?.combined_score??r?.stage_score??null;
  const needTxt=v=>Number.isInteger(Number(v))?Number(v).toFixed(1):String(v);
  const seenScore=new Map();
  function overallHtml(p,a){const o=overall(p),need=needed(p?.rules),label=v3(a)?'Lifetime consistency score':'Overall consistency score';
@@ -103,25 +104,29 @@
   const money=v=>'$'+Number(v).toLocaleString('en-GB',{maximumFractionDigits:2}),pc=v=>Number(v)+'%',of=(pct)=>money(start*Number(pct)/100),li=t=>'<li>'+t+'</li>';
   const ends=li('<b>Daily loss '+pc(r.daily_loss_pct||0)+' ('+of(r.daily_loss_pct||0)+')</b>, measured from your closed balance at 00:00 UTC. Open trades count.')+
    li('<b>Max drawdown '+pc(r.max_drawdown_pct||0)+' ('+of(r.max_drawdown_pct||0)+')</b>, fixed: the floor stays at '+money(start*(1-Number(r.max_drawdown_pct||0)/100))+' and never moves.');
-  if(stage===1){
+  // Stage 1, and from 10 Dec 2026 (Terms 2.8) a one-step Stage 2: the same simple rules.
+  if(stage===1||r.one_step){
    const capUsd=r.daily_profit_cap_pct!=null?of(r.daily_profit_cap_pct):null,days=r.daily_profit_cap_pct?Math.ceil(Number(r.target_pct)/Number(r.daily_profit_cap_pct)):null;
    const lots=r.max_lots_per_order,gold=r.max_lots_per_order_symbols?.XAUUSD,lev=r.leverage||{};
    return '<div class="rs-sub">The goal</div><ul class="rs-rules">'+
-    li(r.min_trading_days?'Stage 1 is <b>one step</b>: reach the target over at least <b>'+r.min_trading_days+' winning days</b> without breaking a loss limit, then close every trade. No minimum trades or score.':'Stage 1 is <b>one step</b>: reach the target without breaking a loss limit, then close every trade. No minimum trades, days or score.')+
+    li(r.min_trading_days?'Stage '+stage+' is <b>one step</b>: reach the target over at least <b>'+r.min_trading_days+' winning days</b> without breaking a loss limit, then close every trade. No minimum trades or score.':'Stage '+stage+' is <b>one step</b>: reach the target without breaking a loss limit, then close every trade. No minimum trades, days or score.')+
     (r.min_trading_days?li('A <b>winning day</b> is a UTC day (by closing time) with at least <b>'+of(r.min_day_profit_pct||0)+'</b> ('+pc(r.min_day_profit_pct||0)+') closed profit. You need <b>'+r.min_trading_days+'</b> of them.'):'')+
     li('Profit target <b>'+pc(r.target_pct)+' ('+of(r.target_pct)+')</b> of closed profit.')+
-    (capUsd?li('Only <b>'+capUsd+' of profit per day</b> (00:00 to 00:00 UTC, by closing time) counts toward the target, so passing takes at least <b>'+days+' winning days</b>. Losing days count in full.'):'')+'</ul>'+
+    (capUsd?li('Only <b>'+capUsd+' of profit per day</b> (00:00 to 00:00 UTC, by closing time) counts toward the target, so passing takes at least <b>'+days+' winning days</b>. Losing days count in full.'):'')+
+    (stage>1&&r.top3_share!=null?li('Your <b>3 best trades</b> can make at most <b>'+pc(r.top3_share*100)+'</b> of your profit, so a few lucky trades cannot pass on their own.'):'')+
+    (stage===2?li('A <b>verified identity</b> to move up to Stage 3.'):'')+'</ul>'+
     '<div class="rs-sub" style="margin-top:12px">How you trade</div><ul class="rs-rules">'+
     li('<b>No stop loss needed</b> and <b>no per-trade risk limit</b>. Size is up to you inside the limits below.')+
     (lots?li('At most <b>'+lots+' lots per order</b>'+(gold?' ('+gold+' on gold)':'')+', <b>'+(r.max_open_and_pending||100)+'</b> open positions and pending orders together, and <b>'+Number(r.max_positions_per_day||2000).toLocaleString('en-GB')+'</b> positions and order requests a day.'):'')+
-    li('Leverage <b>1:'+(lev.forex||30)+'</b> on forex, <b>1:'+(lev.metal||15)+'</b> on metals and indices, <b>1:'+(lev.crypto||1)+'</b> on crypto. Margin is usually the real size limit.')+'</ul>'+
+    li('Leverage <b>1:'+(lev.forex||30)+'</b> on forex, <b>1:'+(lev.metal||15)+'</b> on metals and indices, <b>1:'+(lev.crypto||1)+'</b> on crypto. Margin is usually the real size limit.')+
+    (r.no_weekend_holding?li('<b>No weekend holding.</b> Open trades close at <b>Friday 20:45 UTC</b> and new orders open again at Sunday 21:00 UTC.'):'')+'</ul>'+
     '<div class="rs-sub" style="margin-top:12px">Limits that end a run</div><ul class="rs-rules">'+ends+
-    li('You can start one new Stage 1 each calendar month.')+'</ul>';
+    (stage===1?li('You can start one new Stage 1 each calendar month.'):'')+'</ul>';
   }
   const need=[],risk=of(r.risk_pct||0),mins=Number(r.min_hold_seconds||300)/60,pause=Number(r.stop_pause_seconds||600)/60,gap=r.group_gap_minutes||15,nb=r.news_blackout_minutes||5;
   need.push('Profit target <b>'+pc(r.target_pct)+' ('+of(r.target_pct)+')</b> of counted profit');
   if(r.min_counted_trades)need.push('At least <b>'+r.min_counted_trades+' counted trades</b> over at least <b>'+(r.min_trading_days||0)+' trading days</b> in this stage');
-  if(r.stage_score!=null)need.push('Consistency score <b>'+needTxt(r.stage_score)+'</b> this stage, and <b>'+needTxt(r.lifetime_score)+'</b> across all your Stage 2 and 3 trading, earlier runs included');
+  if(r.stage_score!=null)need.push('Consistency score <b>'+needTxt(r.stage_score)+'</b> this stage'+(r.lifetime_score!=null?', and <b>'+needTxt(r.lifetime_score)+'</b> across all your Stage 2 and 3 trading, earlier runs included':''));
   if(r.best_day_share!=null)need.push('No single day over <b>'+pc(r.best_day_share*100)+'</b> of your counted profit, and your <b>3 biggest wins</b> at most <b>'+pc(r.top3_share*100)+'</b> of it');
   if(stage===2)need.push('A verified identity to move up to Stage 3');
   return '<div class="rs-sub">The goal</div><ul class="rs-rules">'+li('Show <b>steady results, not luck</b>. You move up the moment <b>every</b> requirement below is met at once, with no open trades.')+need.map(li).join('')+'</ul>'+
@@ -151,8 +156,8 @@
   const p=a.infinity_v2,r=p?.rules;if(!r)return false;
   const title=$('ch-title');if(!title)return false;
   title.textContent=verName(a)+' · Stage '+a.stage;
-  const st=Number(a.stage);
-  $('ch-sub').textContent=!v3(a)?'Pass on your results. No minimum days, sessions or waiting period.':st===1?(r.min_trading_days?'One step: reach the target over at least '+r.min_trading_days+' winning days, inside the loss limits.':'One step: reach the target inside the loss limits. No minimum trades, days or score.'):st<=3?'Pass on steady results over at least '+(r.min_trading_days||0)+' trading days.':'Your Stage 4 account.';
+  const st=Number(a.stage),simple=v3(a)&&(st===1||r.one_step===true);
+  $('ch-sub').textContent=!v3(a)?'Pass on your results. No minimum days, sessions or waiting period.':simple?(r.min_trading_days?'One step: reach the target over at least '+r.min_trading_days+' winning days, inside the loss limits.':'One step: reach the target inside the loss limits. No minimum trades, days or score.'):st<=3?'Pass on steady results over at least '+(r.min_trading_days||0)+' trading days.':'Your Stage 4 account.';
   let ov=$('iv2Overall');if(!ov){ov=document.createElement('div');ov.id='iv2Overall';$('ch-sub').insertAdjacentElement('afterend',ov);}
   ov.hidden=false;ov.innerHTML=(v3(a)&&needed(r)==null?'':overallHtml(p,a))+'<button type="button" id="iv2GuideBtn" class="iv2-guide">How '+verName(a)+' works →</button>';
   const gb=$('iv2GuideBtn');if(gb)gb.onclick=openGuide;try{if(typeof renderStageChecklist==='function')renderStageChecklist();}catch(_){}
@@ -163,17 +168,17 @@
   if(p.scoring_pending)lines.push([false,"Updating the score; advancement waits for the next scoring check."]);
   if(r.target_pct)lines.push([p.counted_profit>=p.target,'Counted profit $'+fmt(p.counted_profit)+' / $'+fmt(p.target)+(r.daily_profit_cap_pct!=null?' (up to $'+fmt(Number(a.starting_balance)*r.daily_profit_cap_pct/100,0)+' a day counts)':'')]);
   if(r.min_counted_trades)lines.push([p.n>=r.min_counted_trades,p.n+' / '+r.min_counted_trades+' counted trades this stage']);
-  if(r.min_trading_days)lines.push([p.days>=r.min_trading_days,(p.days||0)+' / '+r.min_trading_days+(st===1&&r.min_day_profit_pct?' winning days (at least $'+fmt(Number(a.starting_balance)*r.min_day_profit_pct/100,0)+' closed profit each)':' trading days')]);
+  if(r.min_trading_days)lines.push([p.days>=r.min_trading_days,(p.days||0)+' / '+r.min_trading_days+(simple&&r.min_day_profit_pct?' winning days (at least $'+fmt(Number(a.starting_balance)*r.min_day_profit_pct/100,0)+' closed profit each)':' trading days')]);
   if(r.stage_score!=null)lines.push([p.score>=r.stage_score,'Stage score'+(v3(a)?' (per trading day) ':' ')+fmt(p.score,3)+' / '+r.stage_score]);
   if(r.lifetime_score!=null)lines.push([p.lifetime_score>=r.lifetime_score,'Lifetime score '+fmt(p.lifetime_score,3)+' / '+r.lifetime_score]);
   if(r.combined_score!=null)lines.push([p.combined_score>=r.combined_score,'Combined score '+fmt(p.combined_score,3)+' / '+r.combined_score]);
   if(r.best_day_share!=null)lines.push([p.best_day_share!=null&&p.best_day_share<=r.best_day_share,'Best-day share '+(p.best_day_share==null?'—':fmt(p.best_day_share*100,1)+'%')+' / maximum '+fmt(r.best_day_share*100,0)+'%']);
-  if(r.top3_share!=null)lines.push([p.top3_share!=null&&p.top3_share<=r.top3_share,'Top 3 wins '+(p.top3_share==null?'—':fmt(p.top3_share*100,1)+'%')+' of counted profit / maximum '+fmt(r.top3_share*100,0)+'%']);
+  if(r.top3_share!=null)lines.push([p.top3_share!=null&&p.top3_share<=r.top3_share,(simple?'Best 3 trades ':'Top 3 wins ')+(p.top3_share==null?'—':fmt(p.top3_share*100,1)+'%')+(simple?' of closed profit':' of counted profit')+' / maximum '+fmt(r.top3_share*100,0)+'%']);
   lines.push([!engineState.open_trades?.length&&!engineState.pending_orders?.length,'Flat: no open positions or pending orders']);
   if(p.integrity_hold)lines.push([false,'Account review required before advancement or payout']);
   if(p.identity_required)lines.push([false,'Verify your identity to move to Stage 3. Your account keeps trading meanwhile.']);
   $('ch-reqs').innerHTML=lines.map(([ok,text])=>'<div class="ch-req"><div class="ch-req-ic '+(ok?'done':'')+'">'+(ok?'✓':'○')+'</div><div class="ch-req-txt">'+esc(text)+'</div></div>').join('');
-  $('ch-note').textContent=v3(a)&&st===1?'Profit above '+r.daily_profit_cap_pct+'% of the starting balance in one UTC day (by closing time) does not count toward the target; losses always count. No stop loss or per-trade risk limit is needed.':
+  $('ch-note').textContent=simple?'Profit above '+r.daily_profit_cap_pct+'% of the starting balance in one UTC day (by closing time) does not count toward the target; losses always count. No stop loss or per-trade risk limit is needed.'+(r.no_weekend_holding?' Open trades close at Friday 20:45 UTC; no weekend holding.':''):
    'Same-instrument, same-direction entries overlap or join within '+r.group_gap_minutes+' minutes as one counted trade. Score uses opening-stop risk, capped at ±'+r.score_r_cap+'R. Winning trades held under '+r.min_hold_seconds/60+' minutes do not count toward targets or payouts; losses always count.'+(v3(a)?' Crypto and JPN225 profit does not count.':'');
   return true;
  }

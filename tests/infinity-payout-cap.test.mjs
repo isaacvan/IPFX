@@ -42,14 +42,14 @@ test('chatbot answers state 8% via the preset placeholder and the $700 cap', () 
 // The Terms keep the v1 clauses (7% / 8%) for runs started before 1 November 2026.
 test('public pages show the Infinity v3 targets (Stage 2 and 3 at 6%) and the $700 maximum; the Terms keep the v1 clauses', () => {
   const inf = read('infinity.html'), idx = read('index.html'), terms = read('terms.html'), dash = read('dashboard.html');
-  assert.match(inf, /<p>6% target with 40 counted trades over at least 10 trading days and a consistency score of 1\.5\./);
-  assert.match(inf, /<p>6% target with 60 counted trades over at least 15 trading days, a stage score of 1\.5 and a lifetime score of 3\.0\.[^<]*\$700 maximum/);
-  assert.match(inf, /Reach 6% with at least <strong>40 counted trades<\/strong>/);
-  assert.match(inf, /<span>\$300 \(6%\)<\/span>/);
+  assert.match(inf, /<p>Works like Stage 1: a 10% target, counting up to 1% profit a day, over at least 10 winning days\./);
+  assert.match(inf, /<p>6% target with 60 counted trades over at least 15 trading days and a stage score of 1\.5\.[^<]*\$700 maximum/);
+  assert.match(inf, /Reach <strong>10% \(\$10,000\)<\/strong>/);
+  assert.match(inf, /<span>\$10,000 \(10%\)<\/span>/);
   assert.match(inf, /Complete the <strong>6% \(\$600\) target<\/strong>/);
   assert.match(inf, /maximum of <strong>\$700<\/strong>/);
   assert.doesNotMatch(inf, /data-preset="infinity_s/, 'the v1 presets must never overwrite the v3 numbers on the page');
-  assert.match(idx, /stage-subtitle">6% target\. At least 40 counted trades over 10 trading days/);
+  assert.match(idx, /stage-subtitle">Same simple rules as Stage 1: a 10% target, counting up to 1% a day, over at least 10 winning days/);
   assert.match(idx, /stage-subtitle">6% target with 60 counted trades over 15 trading days[^<]*maximum of \$700/);
   assert.match(terms, /Profit Target:<\/strong> 7% net profit \(\$350\) on closed trades for Infinity runs whose Stage 1 account was opened on or after 11 October 2026[^<]*keep the 6% \(\$300\) target/);
   assert.match(terms, /Full Profit Target:<\/strong> 8% net profit \(\$800\)/);
@@ -119,9 +119,10 @@ test('Stage 2 rule set B stays in the migration and Terms for v1 runs; pages and
   assert.match(terms, /must exceed 0\.05% of the starting balance \(\$2\.50 in Stage 2\)/);
   assert.match(terms, /best trading day may not exceed 35% of total positive daily profit\.<\/li>\n\s*<li><strong>Maximum Risk per Trade:<\/strong> 0\.35% of starting balance \(\$17\.50\)/);
   // Pages and chatbot now state Infinity v3 Stage 2 (runs from 30 November 2026); the Terms above keep rule set B for v1 runs.
-  assert.match(read('infinity.html'), /Reach 6% with at least <strong>40 counted trades<\/strong>[\s\S]{0,260}no single day over 40% of your profit/);
-  assert.match(read('start-challenge.html'), /<td>Best day \/ top 3 wins \(max share of profit\)<\/td><td>None<\/td><td>40% \/ 50%<\/td><td>35% \/ 40%<\/td>/);
-  assert.match(read('start-challenge.html'), /<td>Consistency score \(per trading day\)<\/td><td>None<\/td><td>1\.5 this stage and 1\.5 lifetime<\/td><td>1\.5 this stage and 3\.0 lifetime<\/td>/);
-  assert.match(read('supabase/seed/support_kb.json'), /No single day over \*\*40%\*\* of your counted profit/);
+  // From 10 Dec 2026 (Terms 2.8) new runs get the simple Stage 2; pages say so and note that earlier runs keep theirs.
+  assert.match(read('infinity.html'), /Your <strong>3 best trades<\/strong> can make at most half of your profit[\s\S]{0,600}earlier runs keep the Stage 2 they started with/);
+  assert.match(read('start-challenge.html'), /<td>Best day \/ top 3 wins \(max share of profit\)<\/td><td>None<\/td><td>None \/ 50%<\/td><td>35% \/ 40%<\/td>/);
+  assert.match(read('start-challenge.html'), /<td>Consistency score \(per trading day\)<\/td><td>None<\/td><td>None<\/td><td>1\.5 this stage<\/td>/);
+  assert.match(read('supabase/seed/support_kb.json'), /No single day over \*\*35%\*\* of your counted profit/);
   for (const f of ['infinity.html', 'index.html', 'start-challenge.html']) assert.doesNotMatch(read(f), /\$12\.50 net closed profit|above 25% of total profit|25% of positive profit/, f);
 });

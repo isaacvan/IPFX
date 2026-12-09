@@ -6,15 +6,15 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const terms = read('terms.html'), v23 = read('legal/2026-10-31-v2.3/terms.html'), v24 = read('legal/2026-12-01-v2.4/terms.html'), v25 = read('legal/2026-12-01-v2.5/terms.html'), v26 = read('legal/2026-12-01-v2.6/terms.html'), v27 = read('legal/2026-12-08-v2.7/terms.html');
+const terms = read('terms.html'), v23 = read('legal/2026-10-31-v2.3/terms.html'), v24 = read('legal/2026-12-01-v2.4/terms.html'), v25 = read('legal/2026-12-01-v2.5/terms.html'), v26 = read('legal/2026-12-01-v2.6/terms.html'), v27 = read('legal/2026-12-08-v2.7/terms.html'), v28 = read('legal/2026-12-09-v2.8/terms.html');
 const infinity = read('infinity.html'), index = read('index.html'), start = read('start-challenge.html');
 const kb = JSON.parse(read('supabase/seed/support_kb.json')).kb;
 const rules = JSON.parse(read('assets/js/infinity-v2-preview.json'));
 
 test('terms.html is Terms 2.4: Infinity v3 in clause 4.6B, v2 in 4.6A, v1 clauses kept for runs started before 1 November', () => {
-  assert.equal(terms, v27);
+  assert.equal(terms, v28);
   assert.match(terms, /<h3>5\.5 Comeback fee waiver<\/h3>/);
-  assert.match(terms, /<span>Version 2\.7<\/span>/);
+  assert.match(terms, /<span>Version 2\.8<\/span>/);
   assert.match(terms, /Stage 1 winning day:<\/strong> a UTC calendar day/);
   assert.match(terms, /<td>5 winning days of at least 0\.5% \(US\$250\) each, for runs started from 1 December 2026 11:00 UTC; none for earlier runs<\/td>/);
   assert.match(terms, /<h3>4\.6B Infinity v3 /);
@@ -50,17 +50,18 @@ test('the published document row matches the page served as /legal/2026-10-31-v2
   assert.ok(golive.includes(sha24), 'Terms 2.4 hash recorded in the go-live migration');
   assert.match(golive, /set version='2026-12-01-2\.4' where kind='terms'/);
   assert.match(golive, /v3_cutover_at='2026-11-30T17:00:00Z'/);
-  assert.match(read('assets/js/checkout-flow.js'), /terms_version: '2026-12-08-2\.7'/);
-  assert.match(read('start-challenge.html'), /\/legal\/2026-12-08-v2\.7\/terms\.html/);
+  assert.match(read('assets/js/checkout-flow.js'), /terms_version: '2026-12-09-2\.8'/);
+  assert.match(read('start-challenge.html'), /\/legal\/2026-12-09-v2\.8\/terms\.html/);
   assert.doesNotMatch(read('start-challenge.html'), /2026-10-16-v2\.2|2026-10-31-v2\.3/);
 });
 
 test('Infinity page, homepage and application page all state the Infinity v3 requirements', () => {
   for (const [name, html] of [['infinity.html', infinity], ['index.html', index]]) {
     assert.match(html, /\$50,000/, name);
-    assert.match(html, /40 counted trades over (at least )?10 trading days/, name);
+    assert.match(html, /\$100,000/, name);
+    assert.match(html, /10 winning days/, name);
+    assert.match(html, /no weekend holding/i, name);
     assert.match(html, /60 counted trades over (at least )?15 trading days/, name);
-    assert.match(html, /lifetime score of 3\.0/, name);
     assert.match(html, /No stop loss or per-trade risk limit (needed|required)/, name);
     assert.doesNotMatch(html, /20 counted trades|consistency score of 1\.0|30 independent sessions|60 independent sessions|1\.40% daily profit cap|40%\+ profitable days/, name + ' has no v1 or v2 requirements');
   }
@@ -70,8 +71,9 @@ test('Infinity page, homepage and application page all state the Infinity v3 req
   assert.match(infinity, /href="\/infinity-v2\.html"/, 'November runs can still find the v2 rules');
   assert.match(infinity, /id="infinityStage4Card"[\s\S]*\$25K is only the default account we can open automatically/, 'Stage 4 text unchanged');
   assert.doesNotMatch(infinity, /\.phase-card:nth-child/, 'stage styles follow the card ids, not their position');
-  assert.match(start, /<td>Minimum counted trades \/ trading days<\/td><td>None<\/td><td>40 \/ 10<\/td><td>60 \/ 15<\/td><td>None<\/td>/);
-  assert.match(start, /<td>Maximum drawdown \(fixed\)<\/td><td>6% \(\$3,000\)<\/td><td>8% \(\$400\)<\/td><td>8% \(\$800\)<\/td><td>10% \(\$2,500\)<\/td>/);
+  assert.match(start, /<td>Minimum counted trades \/ trading days<\/td><td>5 winning days<\/td><td>10 winning days<\/td><td>60 \/ 15<\/td><td>None<\/td>/);
+  assert.match(start, /<td>Maximum drawdown \(fixed\)<\/td><td>6% \(\$3,000\)<\/td><td>6% \(\$6,000\)<\/td><td>8% \(\$800\)<\/td><td>10% \(\$2,500\)<\/td>/);
+  assert.match(start, /<td>Weekend holding<\/td><td>Allowed<\/td><td>Not allowed \(closes Friday 20:45 UTC\)<\/td>/);
   assert.match(start, /<td>Profit counted per day<\/td><td>Up to 2% \(\$1,000\)<\/td>/);
   assert.match(start, /<strong>Restarts:<\/strong> one free Stage 1 attempt each calendar month\./);
   assert.doesNotMatch(start, /Minimum exposure sessions|Profitable-day requirement|1\.4% \(\$14\)|Infinity v2/);
@@ -98,16 +100,16 @@ test('monthly restart notice: only traders on older rules with a restart left, d
   assert.match(js, /left > 0 && !noteDismissed\(\)/);
   assert.match(js, /Keep my run/); assert.match(js, /Restart on v2/); assert.match(js, /'Restart on ' \+ \(isV3\(\) \? 'v3' : 'v2'\)/);
   assert.match(js, /else \{ note\.hidden = true; open\(\); \}/, 'restart goes through the two-step agree dialog, never directly');
-  assert.match(read('trading.html'), /infinity-restart\.js\?v=20261204a/);
+  assert.match(read('trading.html'), /infinity-restart\.js\?v=20261209s2/);
 });
 
 test('sign-up / pre-register form records the current published Terms and Privacy versions and links the live pages', () => {
   const signup = read('signup.html');
-  assert.match(signup, /terms_version: '2026-12-08-2\.7'/);
+  assert.match(signup, /terms_version: '2026-12-09-2\.8'/);
   assert.match(signup, /privacy_version: '2026-10-09-1\.3'/);
   assert.doesNotMatch(signup, /terms_version: '1\.1'/);
   assert.match(signup, /agree to the <a href="\/terms\.html"[^>]*>Terms &amp; Conditions<\/a> and <a href="\/privacy\.html"/);
-  assert.equal(read('terms.html'), v27, 'the page the form links to is Terms 2.7');
+  assert.equal(read('terms.html'), v28, 'the page the form links to is Terms 2.8');
 });
 
 test('IPFX Markets v2 view: how-it-works guide, limit meters, first-time prompt, all driven by the account rules', () => {
@@ -117,7 +119,7 @@ test('IPFX Markets v2 view: how-it-works guide, limit meters, first-time prompt,
   for (const k of ['stop_deadline_seconds', 'stop_spread_multiple', 'sl_strikes_max', 'total_risk_multiple', 'min_hold_seconds', 'stop_pause_seconds', 'group_gap_minutes', 'daily_loss_pct', 'max_drawdown_pct', 'risk_pct', 'target_pct', 'min_counted_trades', 'best_day_share'])
     assert.ok(ui.includes(k), 'guide reads ' + k + ' from the saved rules');
     assert.match(ui, /#iv2Overall\[hidden\]\{display:none\}/, 'the score chip really hides on v1 and demo accounts');
-  assert.match(read('trading.html'), /infinity-v2-ui\.js\?v=20261204a/);
+  assert.match(read('trading.html'), /infinity-v2-ui\.js\?v=20261209s2/);
   const w=read('assets/js/challenge-warnings.js');assert.match(w,/rules_version==='infinity_v2'/);assert.match(w,/stage-read-iv2:/);assert.match(read('trading.html'), /challenge-warnings\.js\?v=20261201a/);
 });
 
@@ -133,12 +135,14 @@ test('restart eligibility: traders who already hold an Infinity run skip identit
 
 test('chatbot: Infinity v3 answers in the seed match the migration; Stage 4 matches the public page', () => {
   const byId = Object.fromEntries(kb.map((r) => [r.id, r]));
-  const mig = read('supabase/migrations/20261130120000_support_kb_infinity_v3.sql') + read('supabase/migrations/20261201115000_support_kb_stage1_min_days.sql');
+  const mig = read('supabase/migrations/20261130120000_support_kb_infinity_v3.sql') + read('supabase/migrations/20261201115000_support_kb_stage1_min_days.sql') + read('supabase/migrations/20261209122000_support_kb_simple_stage2.sql');
   for (const id of ['infinity-v3-rules', 'infinity-stage1', 'infinity-profit-cap', 'infinity-stage2', 'infinity-stage3', 'infinity-stage4', 'infinity-overview', 'infinity-v2-which-rules', 'infinity-v2-restart', 'infinity-v2-rules', 'infinity-v2-counted-trades']) {
     assert.ok(byId[id], id + ' in seed');
     assert.ok(mig.includes('$q$' + byId[id].answer + '$q$'), id + ': seed answer equals the migration');
   }
-  assert.match(byId['infinity-v3-rules'].answer, /\| Account \| \$50,000 \| \$5,000 \| \$10,000 \|/);
+  assert.match(byId['infinity-v3-rules'].answer, /\| Account \| \$50,000 \| \$100,000 \| \$10,000 \|/);
+  assert.match(byId['infinity-stage2'].answer, /\*\*No weekend holding:\*\* open trades close at \*\*Friday 20:45 UTC\*\*/);
+  assert.match(byId['infinity-stage2'].answer, /Runs started before 10 December 2026\*\* keep the Stage 2 they started with/);
   assert.match(byId['infinity-stage1'].answer, /\*\*No stop loss\*\* and \*\*no per-trade risk limit\*\*/);
   assert.match(byId['infinity-stage1'].answer, /At least 5 winning days\*\* for runs started from 1 December 2026 11:00 UTC/);
   assert.match(byId['infinity-stage4'].answer, /\$25K is only the default account we can open automatically/);

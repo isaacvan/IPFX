@@ -55,7 +55,8 @@ test('Terms disclose the current caps, mandatory stops and dynamic calculation',
 test('marketing pages show live Supabase-backed risk fields', () => {
   // Infinity v3 (from 1 December 2026) publishes fixed numbers: the infinity_s* presets still hold the v1 values and must not overwrite them.
   assert.doesNotMatch(infinity, /data-preset="infinity_s/);
-  assert.match(infinity, /<span>0\.5% \(\$25\)<\/span>/);
+  assert.match(infinity, /<span>0\.5% \(\$50\)<\/span>/);
+  assert.match(infinity, /<span>Not needed · none<\/span>/, 'simple Stage 2 (Terms 2.8) has no stop or risk limit');
   assert.match(home, /data-preset="trad_25k_p1" data-field="risk_pct"/);
   assert.match(home, /data-preset="fut_150k_p2" data-field="risk_pct"/);
   assert.match(futures, /data-preset="fut_25k_p1" data-field="risk_pct"/);

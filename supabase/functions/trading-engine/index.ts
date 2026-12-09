@@ -2392,6 +2392,12 @@ async function attachAutomaticStop(db: Db, acct: Acct, t: Tr, q: Quote): Promise
   return stop;
 }
 
+// Same window as public.infinity_weekend_window: Friday 20:45 UTC to Sunday 21:00 UTC.
+function weekendCloseWindow(at: Date): boolean {
+  const day = at.getUTCDay(), minute = at.getUTCHours() * 60 + at.getUTCMinutes();
+  return (day === 5 && minute >= 20 * 60 + 45) || day === 6 || (day === 0 && minute < 21 * 60);
+}
+
 async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number; floating: number; unpriced: number }> {
   let quoteRiskUnavailable = false;
   let infinityMonthlyBlocked = false;
@@ -2453,6 +2459,29 @@ async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number
       open = remaining ?? [];
     } finally {
       await releaseOrderLock(db, acct.id);
+    }
+  }
+
+  // Terms 2.8 (10 Dec 2026): rules with no_weekend_holding (the simple Stage 2) are flat for the weekend. From Friday 20:45
+  // to Sunday 21:00 UTC pending orders are cancelled and open positions closed at the live price; the database refuses new
+  // orders in the same window (WEEKEND_CLOSED). The hub and the sweep both call enforce(), so this runs within seconds.
+  if (isTradableAccount(acct) && !venueMode && acct.status === "active" && v2Family(acct.rules_version)
+    && acct.infinity_rules_snapshot?.no_weekend_holding === true && weekendCloseWindow(new Date())) {
+    await db.from("pending_orders").update({ status: "cancelled", resolved_at: new Date().toISOString() })
+      .eq("account_id", acct.id).eq("status", "pending");
+    if (open.length && await claimOrderLock(db, acct.id)) {
+      try {
+        for (const t of open) {
+          let q = await accountQuote(db, acct, t.symbol);
+          if (q === null) q = await lastKnownQuote(t.symbol);
+          if (q !== null) await closeTrade(db, acct, t, t.side === "buy" ? q.bid : q.ask, "weekend_close", q);
+        }
+        const { data: remaining } = await db.from("trades")
+          .select("*").eq("account_id", acct.id).eq("status", "open").order("opened_at");
+        open = remaining ?? [];
+      } finally {
+        await releaseOrderLock(db, acct.id);
+      }
     }
   }
 
@@ -2999,7 +3028,9 @@ function cleanV2Error(message: string): string {
     // Infinity v3 Stage 1 size limits (28 Nov 2026)
     MAX_LOTS_PER_ORDER: "That order is above the size limit: 50 lots per order (20 on gold). Split it or reduce the size.",
     DAILY_POSITION_LIMIT: "You have opened the most positions allowed today (2,000). New positions unlock at 00:00 UTC.",
-    DAILY_REQUEST_LIMIT: "You have placed the most orders allowed today (2,000). New orders unlock at 00:00 UTC." };
+    DAILY_REQUEST_LIMIT: "You have placed the most orders allowed today (2,000). New orders unlock at 00:00 UTC.",
+    // Simple Stage 2 (Terms 2.8)
+    WEEKEND_CLOSED: "No weekend holding on this account: new orders are closed from Friday 20:45 UTC until Sunday 21:00 UTC, and open trades close at Friday 20:45 UTC." };
   return labels[message.split(":")[0]] ?? message;
 }
 const v2FallbackLogged = new Map<string, number>();

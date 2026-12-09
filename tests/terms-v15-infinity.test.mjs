@@ -67,7 +67,7 @@ test('the Infinity rules appear on the application form before the tick boxes, a
   assert.ok(boxAt > 0 && boxAt < page.indexOf('id="ageConfirm"'), 'rules box comes before the consent boxes');
   const box = page.slice(boxAt, page.indexOf('id="ageConfirm"'));
   // Infinity v3 rules (runs from 1 December 2026)
-  for (const row of ['8% ($4,000)', '6% ($300)', '6% ($600)', 'Minimum counted trades / trading days', 'Consistency score (per trading day)', 'Maximum drawdown (fixed)', '8 times the spread', 'Profit counted per day', '85%, up to payout cap']) assert.ok(box.includes(row), row);
+  for (const row of ['8% ($4,000)', '10% ($10,000)', 'Not allowed (closes Friday 20:45 UTC)', '6% ($600)', 'Minimum counted trades / trading days', 'Consistency score (per trading day)', 'Maximum drawdown (fixed)', '8 times the spread', 'Profit counted per day', '85%, up to payout cap']) assert.ok(box.includes(row), row);
   assert.match(box, /Held Stage 2 earnings are lost/);
   assert.match(box, /may copy, hedge or take the opposite side of your trades/);
   assert.match(page, /if \(box && isInfinity\) box\.style\.display = ''/);

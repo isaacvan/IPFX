@@ -4874,6 +4874,7 @@ function announceAutoClosedTrades(state){
       const label=t.close_reason==='sl'?'Stop loss hit'
         :t.close_reason==='tp'?'Take profit hit'
         :t.close_reason==='breach'?'Account breach — position flattened'
+        :t.close_reason==='weekend_close'?'Closed for the weekend (no weekend holding on this stage)'
         :'Position closed';
       engineMsg(`${label} — ${t.side==='buy'?'Sell':'Buy'} ${(+t.volume).toFixed(engineState?.account?.rules_version==='infinity_v2'?3:2)} ${sym} @ ${fmtPx(t.close_price)} (${money(pnl)})`,pnl>=0);
     }
@@ -7729,8 +7730,8 @@ setChartEngine(chartEngine);
 <script defer src="/assets/js/site-foundation.js"></script>
 <script src="/assets/js/trader-service-notices.js?v=20261008-review-controls"></script>
 <script src="/assets/js/markets-guided.js?v=20261129a"></script>
-<script src="/assets/js/infinity-restart.js?v=20261204a"></script>
-<script src="/assets/js/infinity-v2-ui.js?v=20261204a"></script>
+<script src="/assets/js/infinity-restart.js?v=20261209s2"></script>
+<script src="/assets/js/infinity-v2-ui.js?v=20261209s2"></script>
 <script src="/assets/js/markets-colors.js?v=20261119a"></script>
 <script src="/assets/js/phone-early-access.js?v=20261128a"></script>
 <script src="/assets/js/markets-phone.js?v=20261203a"></script>
