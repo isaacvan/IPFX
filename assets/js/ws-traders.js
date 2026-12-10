@@ -43,7 +43,7 @@
     ? traders.find((x) => x.user_id === t.user_id && x.challenge_type === 'infinity' && Number(x.stage) === Number(t.stage) + 1 && Date.parse(x.started_at) >= Date.parse(t.started_at)) : null);
   const nextRunLine = (t) => { const n = nextRun(t); if (!n) return '';
     const pct = Number(n.starting_balance) > 0 ? (Number(n.realized_pnl) / Number(n.starting_balance)) * 100 : 0;
-    return `<div style="font-size:11px;margin-top:4px"><button class="btn sm" type="button" data-goto="${esc(n.account_id)}" title="Open their Stage ${esc(n.stage)} account">Now on Stage ${esc(n.stage)}</button> <span class="num ${pct < 0 ? 'bad' : pct > 0 ? 'good' : 'muted'}">${usd(n.balance || 0)} · ${(pct >= 0 ? '+' : '') + pct.toFixed(2)}%</span></div>`; };
+    return `<div style="font-size:11px;margin-top:4px"><button class="btn sm" type="button" data-goto="${esc(n.account_id)}" title="Open their Stage ${esc(n.stage)} account">Now on Stage ${esc(n.stage)}</button> <span class="num ${pct < 0 ? 'bad' : pct > 0 ? 'good' : 'muted'}">${usd(n.balance || 0)} · ${(pct >= 0 ? '+' : '') + pct.toFixed(2)}%</span>${n.status === 'active' ? '' : ' ' + statusCap(n)}</div>`; };
 
   function rows() {
     const q = query.trim().toLowerCase();

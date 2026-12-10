@@ -115,6 +115,13 @@ test('a passed Stage 1 row points to the Stage 2 account the trader moved on to,
   assert.equal((l.match(/data-goto=/g) || []).length, 1, 'only the passed Stage 1 row that has a Stage 2 account gets the link');
   assert.match(l, /data-goto="S2"[^>]*>Now on Stage 2<\/button> <span class="num bad">\$97172\.12 · -2\.83%/);
   assert.match(b.els.filters.innerHTML, /On Stage 2 · 1/);
+  assert.doesNotMatch(l, /data-goto="S2"[^\n]*cap red/, 'an active Stage 2 carries no status tag');
+  const b2 = boot({ is_admin: true, traders: [
+    mk('S1', { stage: 1, status: 'passed', started_at: '2026-12-01T09:00:00Z' }),
+    mk('S2', { stage: 2, status: 'breached', starting_balance: 100000, balance: 97172.12, realized_pnl: -2827.88, started_at: '2026-12-09T07:50:35Z' }),
+  ] }, detail);
+  await b2.tick();
+  assert.match(b2.els.list.innerHTML, /data-goto="S2"[^\n]*<span class="cap red">breached<\/span>/, 'a breached Stage 2 says so next to the link');
   b.click({ filter: 'On Stage 2' });
   const s2 = b.els.list.innerHTML; assert.match(s2, /data-open="S2"/); assert.doesNotMatch(s2, /data-open="S1"|data-open="LONE"/);
   b.click({ goto: 'S2' }); await b.tick();
