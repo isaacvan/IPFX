@@ -6,7 +6,7 @@
   const T = window.TeamOS, { esc, usd, ukTime } = T;
   const $ = (id) => document.getElementById(id);
   const DET = { RISK_NO_GO: ['Risk no-go', 'red'], HIGH_POTENTIAL: ['High potential', 'green'], PROFITABILITY_CONFIRMED: ['Confirmed', 'green'], LIVE_REVIEW_REQUIRED: ['Live review', 'blue'], OBSERVE: ['Observe', ''], INSUFFICIENT_EVIDENCE: ['Too few trades', ''] };
-  const FILTERS = ['All', 'Active', 'Breached', 'A-book', 'Risk no-go', '100+ trades', 'Reached Stage 2', 'Infinity v2', 'Infinity v1', 'Restarted'];
+  const FILTERS = ['All', 'Active', 'Breached', 'A-book', 'Risk no-go', '100+ trades', 'Reached Stage 2', 'On Stage 2', 'Infinity v2', 'Infinity v1', 'Restarted'];
   const DET_ORDER = ['HIGH_POTENTIAL', 'PROFITABILITY_CONFIRMED', 'LIVE_REVIEW_REQUIRED', 'OBSERVE', 'INSUFFICIENT_EVIDENCE', 'RISK_NO_GO', 'NOT_ASSESSED'];
   const detKey = (t) => (DET[t.detector?.state] ? t.detector.state : 'NOT_ASSESSED');
   let traders = [], copy = null, filter = 'All', detFilter = 'all', sortBy = 'pnl', query = '', open = null;
@@ -33,9 +33,17 @@
   let ready = {}, readyChecked = false;
   const isReady = (t) => !!ready[t.account_id] && Number(t.stage) === 1;
   const PRED = { All: () => true, Active: (t) => t.status === 'active', Breached: (t) => t.status === 'breached', 'A-book': (t) => inA(t), 'Risk no-go': (t) => t.detector?.state === 'RISK_NO_GO',
-    '100+ trades': (t) => Number(t.stats?.trades) >= 100, 'Reached Stage 2': (t) => isReady(t), 'Infinity v2': (t) => t.rules_version === 'infinity_v2', 'Infinity v3': (t) => t.rules_version === 'infinity_v3', 'Infinity v1': (t) => t.rules_version === 'infinity_v1', Restarted: (t) => prevRuns(t).length > 0 };
+    '100+ trades': (t) => Number(t.stats?.trades) >= 100, 'Reached Stage 2': (t) => isReady(t), 'On Stage 2': (t) => t.challenge_type === 'infinity' && t.phase !== 'funded' && Number(t.stage) === 2, 'Infinity v2': (t) => t.rules_version === 'infinity_v2', 'Infinity v3': (t) => t.rules_version === 'infinity_v3', 'Infinity v1': (t) => t.rules_version === 'infinity_v1', Restarted: (t) => prevRuns(t).length > 0 };
   const bookCap = (t) => inA(t) ? cap('A-book', 'blue') : cap('B-book', 'orange');
   const stageText = (t) => (t.phase === 'funded' ? 'Funded' : 'Stage ' + (t.stage || 1)) + (t.challenge_type && t.challenge_type !== 'infinity' ? ' · ' + t.challenge_type : '');
+
+  // A passed stage keeps its own row (frozen at the pass). The account the trader moved on to is a separate row, so
+  // point from one to the other: the passed row shows where they are now, with a link to open it.
+  const nextRun = (t) => (t.status === 'passed' && t.challenge_type === 'infinity' && Number(t.stage) < 3
+    ? traders.find((x) => x.user_id === t.user_id && x.challenge_type === 'infinity' && Number(x.stage) === Number(t.stage) + 1 && Date.parse(x.started_at) >= Date.parse(t.started_at)) : null);
+  const nextRunLine = (t) => { const n = nextRun(t); if (!n) return '';
+    const pct = Number(n.starting_balance) > 0 ? (Number(n.realized_pnl) / Number(n.starting_balance)) * 100 : 0;
+    return `<div style="font-size:11px;margin-top:4px"><button class="btn sm" type="button" data-goto="${esc(n.account_id)}" title="Open their Stage ${esc(n.stage)} account">Now on Stage ${esc(n.stage)}</button> <span class="num ${pct < 0 ? 'bad' : pct > 0 ? 'good' : 'muted'}">${usd(n.balance || 0)} · ${(pct >= 0 ? '+' : '') + pct.toFixed(2)}%</span></div>`; };
 
   function rows() {
     const q = query.trim().toLowerCase();
@@ -71,7 +79,7 @@
     $('list').innerHTML = `<div class="tablewrap"><div class="scroll"><table><thead><tr><th>Trader</th><th>Stage</th><th>Rules</th><th>Status</th><th>Book</th><th class="r">P&amp;L</th><th class="r">Balance</th><th class="r">Trades</th><th class="r">Win rate</th><th class="r">Profit factor</th><th class="r">Expectancy</th><th class="r">Max DD</th><th class="r">Best trade</th><th>Detector</th></tr></thead><tbody>
       ${list.slice(0, 500).map((t) => { const e = expectancy(t.stats), st = t.stats || {}, d = det(t); return `<tr class="click" tabindex="0" data-open="${esc(t.account_id)}">
         <td><b>${esc(t.full_name || '—')}</b><br><span class="muted" style="font-size:12px">${esc(t.email || '')}</span></td>
-        <td class="muted">${esc(stageText(t))}${isReady(t) ? `<div><button class="btn sm" type="button" data-approve="${esc(t.account_id)}" title="Every Stage 1 box is ticked">Approve to Stage 2</button></div>` : ''}</td><td>${rulesCap(t.rules_version)}${prevRuns(t).length ? `<div class="muted" style="font-size:11px">restarted · ${prevRuns(t).length} old run${prevRuns(t).length === 1 ? '' : 's'} kept</div>` : ''}</td><td>${statusCap(t)}${t.investigation_hold ? ' ' + cap('Hold', 'red') : ''}</td><td>${bookCap(t)}</td>
+        <td class="muted">${esc(stageText(t))}${nextRunLine(t)}${isReady(t) ? `<div><button class="btn sm" type="button" data-approve="${esc(t.account_id)}" title="Every Stage 1 box is ticked">Approve to Stage 2</button></div>` : ''}</td><td>${rulesCap(t.rules_version)}${prevRuns(t).length ? `<div class="muted" style="font-size:11px">restarted · ${prevRuns(t).length} old run${prevRuns(t).length === 1 ? '' : 's'} kept</div>` : ''}</td><td>${statusCap(t)}${t.investigation_hold ? ' ' + cap('Hold', 'red') : ''}</td><td>${bookCap(t)}</td>
         <td class="r num ${Number(t.realized_pnl) < 0 ? 'bad' : Number(t.realized_pnl) > 0 ? 'good' : ''}">${usd(t.realized_pnl || 0)}<div class="muted" style="font-size:11px">${Number(t.starting_balance) > 0 ? (Number(t.realized_pnl) >= 0 ? '+' : '') + ((Number(t.realized_pnl) / Number(t.starting_balance)) * 100).toFixed(2) + '%' : ''}</div></td>
         <td class="r num">${usd(t.balance || 0)}</td><td class="r num">${esc(st.trades ?? 0)}</td>
         <td class="r num muted">${st.win_rate == null ? '—' : Number(st.win_rate).toFixed(0) + '%'}</td>
@@ -335,6 +343,7 @@
 
   document.addEventListener('click', (e) => {
     const ap = e.target.closest('[data-approve]'); if (ap) { advance({ dataset: { account: ap.dataset.approve, ready: '1', title: 'Infinity Stage 1' } }); return; }
+    const go = e.target.closest('[data-goto]'); if (go) { openTrader(go.dataset.goto); return; }
     const f = e.target.closest('[data-filter]'); if (f) { filter = f.dataset.filter; render(); return; }
     const df = e.target.closest('[data-det]'); if (df) { detFilter = df.dataset.det; render(); return; }
     if (e.target.closest('[data-close]')) { close(); return; }
@@ -345,7 +354,7 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open && !document.querySelector('.os-sheet')) close();
-    const r = e.target.closest?.('[data-open]'); if (r && !e.target.closest('[data-approve]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTrader(r.dataset.open); }
+    const r = e.target.closest?.('[data-open]'); if (r && !e.target.closest('[data-approve],[data-goto]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTrader(r.dataset.open); }
   });
   T.mount({ page: 'traders', title: 'Traders' });
   $('search').addEventListener('input', (e) => { query = e.target.value; render(); });

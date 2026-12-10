@@ -14,7 +14,7 @@ test('admin overview: archived restart runs are returned per trader with their o
   assert.match(fn, /previous_runs: a\.challenge_type === "infinity" \? \(previousByUser\.get\(a\.user_id as string\) \?\? \[\]\) : \[\]/);
   assert.match(fn, /rules_version: a\.rules_version \?\? null,\s+started_at: a\.created_at,/);
   assert.match(fn, /realized_pnl: Math\.round\(\(Number\(r\.balance\) - Number\(r\.starting_balance\)\) \* 100\) \/ 100,/);
-  assert.match(read('workspace/traders.html'), /ws-traders\.js\?v=20261204a/);
+  assert.match(read('workspace/traders.html'), /ws-traders\.js\?v=20261210a/);
 });
 
 function boot(overview, detail, stageReady = { accounts: [] }, calls = []) {
@@ -101,6 +101,24 @@ test('"Reached Stage 2" lists Stage 1 traders whose boxes are all ticked, and Ap
   b.click({ approve: 'READY1' }); await b.tick();
   const adv = calls.filter(([a]) => a === 'advance_stage');
   assert.equal(JSON.stringify(adv), JSON.stringify([['advance_stage', { account_id: 'READY1' }]]));
+});
+
+test('a passed Stage 1 row points to the Stage 2 account the trader moved on to, and "On Stage 2" lists those accounts', async () => {
+  const mk = (id, extra) => trader({ user_id: 'p1', account_id: id, full_name: 'Pat', email: 'pat@example.com', previous_runs: [], ...extra });
+  const b = boot({ is_admin: true, traders: [
+    mk('S1', { stage: 1, status: 'passed', starting_balance: 50000, balance: 56492, realized_pnl: 6492, started_at: '2026-12-01T09:00:00Z' }),
+    mk('S2', { stage: 2, status: 'active', starting_balance: 100000, balance: 97172.12, realized_pnl: -2827.88, started_at: '2026-12-09T07:50:35Z' }),
+    trader({ user_id: 'p2', account_id: 'LONE', full_name: 'Lone', email: 'lone@example.com', stage: 1, status: 'passed', previous_runs: [], started_at: '2026-12-01T09:00:00Z' }),
+  ] }, detail);
+  await b.tick();
+  const l = b.els.list.innerHTML;
+  assert.equal((l.match(/data-goto=/g) || []).length, 1, 'only the passed Stage 1 row that has a Stage 2 account gets the link');
+  assert.match(l, /data-goto="S2"[^>]*>Now on Stage 2<\/button> <span class="num bad">\$97172\.12 · -2\.83%/);
+  assert.match(b.els.filters.innerHTML, /On Stage 2 · 1/);
+  b.click({ filter: 'On Stage 2' });
+  const s2 = b.els.list.innerHTML; assert.match(s2, /data-open="S2"/); assert.doesNotMatch(s2, /data-open="S1"|data-open="LONE"/);
+  b.click({ goto: 'S2' }); await b.tick();
+  assert.match(b.els.drawerSlot.innerHTML, /Pat/, 'the link opens the Stage 2 account');
 });
 
 test('if the readiness check fails the list still loads and the button count is not shown as zero', async () => {
