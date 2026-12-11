@@ -16,7 +16,7 @@ test('the background sweep also visits accounts that reached their target while 
   assert.match(sweep, /db\.rpc\("fn_pass_candidates"\)/);
   assert.match(sweep, /ids\.add\(String\(row\.account_id\)\)/);
   assert.match(sweep, /stage:\"pass_candidates\"/, "failed candidacy checks are visible");
-  assert.match(sweep, /await enforce\(db, acct as Acct\)/, 'candidates go through the normal enforce() and pass gate');
+  assert.match(sweep, /await enforce\(db, acct as Acct, true\)/, 'candidates go through the normal enforce() and pass gate');
 });
 
 test('promotion stays gated by the full pass gate and is automatic: next stage account is the newest active account', () => {

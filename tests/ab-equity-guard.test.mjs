@@ -6,13 +6,13 @@ const code = text.slice(text.indexOf('async function flattenAccount('), text.ind
 const columns = ['balance', 'projectedBalance', 'todayGross', 'todayNet', 'todayFees', 'openGrossPnL', 'openNetPnL', 'positionsCount', 'ordersCount'].map((id) => ({ id }));
 const state = (v) => ({ d: { accountDetailsData: columns.map((c) => v[c.id] ?? 0) } });
 
-function guard({ decision = { flatten: false, day_pnl: -100 }, positions = ['501', '502'], legs = [], readError = null, after = [] } = {}) {
+function guard({ decision = { flatten: false, day_pnl: -100 }, positions = ['501', '502'], legs = [], readError = null, after = [], exits = [], exitsFail = false } = {}) {
   const rpc = [], closed = [], direct = []; let snapshots = 0;
   const db = {
     rpc: async (name, args) => { rpc.push({ name, args }); return name === 'ongoing_copy_guard_save' ? { data: decision, error: null } : { data: { ok: true }, error: null }; },
-    from: (table) => { const q = { select: () => q, eq: () => q, in: () => q, upsert: async () => ({ error: null }), then: (r) => r({ data: table === 'ongoing_copy_connections' ? [{ id: 1, account_id: 3, execution_on: true, kill_switch_on: true }] : table === 'book_orders' ? legs : [], error: null }) }; return q; },
+    from: (table) => { let closes = false; const q = { select: () => q, eq: () => q, neq: () => { closes = true; return q; }, order: () => q, limit: () => q, in: () => q, upsert: async () => ({ error: null }), then: (r) => r({ data: table === 'ongoing_copy_connections' ? [{ id: 1, account_id: 3, execution_on: true, kill_switch_on: true }] : table === 'book_orders' ? (closes ? (exitsFail ? null : exits) : legs) : [], error: null }) }; return q; },
   };
-  const ctx = vm.createContext({ Date, Number, String, Math, Promise, Set, JSON, decodeAccountState,
+  const ctx = vm.createContext({ Date, Number, String, Math, Promise, Set, Map, JSON, decodeAccountState,
     guardAccount: async () => ({ token: 'synthetic', accountId: '300', accNum: '1' }),
     accountRiskSnapshot: async () => { snapshots++; if (readError) throw new Error(readError); return { config: { accountDetailsConfig: { columns } }, state: state({ balance: 49000, projectedBalance: 48300, todayNet: -400, openNetPnL: -300 }), positionIds: snapshots > 1 ? after : positions }; },
     closeOwnedLeg: async (db_, leg, full, slice) => { closed.push({ id: leg.id, full, slice }); return { book: 'l3', confirmed: true }; },
@@ -49,4 +49,19 @@ test('a failed broker read is recorded and never trips or closes anything', asyn
 test('owned copies missing from the broker are recorded as broker-stop closes from the receipt', async () => {
   const g = guard({ positions: ['501'], legs: [{ id: 11, broker_position_id: '501' }, { id: 12, broker_position_id: '502' }] }); await g.run();
   assert.deepEqual(g.rpc.filter((x) => x.name === 'fn_record_ongoing_broker_close').map((x) => x.args.p_open_id), [12]);
+});
+
+// 11 Dec 2026: 22 copies closed long ago were being re-recorded every 10 seconds, about 188,000 times a day.
+const GONE = [{ id: 12, broker_position_id: '502', book: 'l3', source_trade_id: 't12', qty: 0.5 }, { id: 13, broker_position_id: '503', book: 'l3', source_trade_id: 't13', qty: 0.5 },
+  { id: 14, broker_position_id: '504', book: 'l3', source_trade_id: 't14', qty: 0.5 }];
+const recorded = (g) => g.rpc.filter((x) => x.name === 'fn_record_ongoing_broker_close').map((x) => x.args.p_open_id);
+test('a copy whose close is already recorded in full is left alone; an unrecorded or part-recorded one is not', async () => {
+  const g = guard({ positions: ['501'], legs: GONE, exits: [{ book: 'l3', source_trade_id: 't12', broker_confirmed_qty: 0.2 }, { book: 'l3', source_trade_id: 't12', broker_confirmed_qty: 0.3 },
+    { book: 'l3', source_trade_id: 't13', broker_confirmed_qty: 0.2 }, { book: 'other', source_trade_id: 't14', broker_confirmed_qty: 0.5 }] });
+  const r = await g.run();
+  assert.deepEqual(recorded(g), [13, 14]); assert.equal(r.accounts[0].error, undefined);
+});
+test('if the recorded closes cannot be read, every missing copy is offered again as before', async () => {
+  const g = guard({ positions: ['501'], legs: GONE, exitsFail: true }); await g.run();
+  assert.deepEqual(recorded(g), [12, 13, 14]);
 });

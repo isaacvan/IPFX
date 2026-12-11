@@ -63,12 +63,12 @@ test('the real engine calculates before commit and never performs a compensating
 test('a stale enforcement pass cannot overwrite a source balance credited by another close',async()=>{
  const source=fs.readFileSync(new URL('../supabase/functions/trading-engine/index.ts',import.meta.url),'utf8');
  const start=source.indexOf('  const expectedStatus = acct.status;'),end=source.indexOf('  if (!saved.data?.length)',start),block=source.slice(start,end);
- for(const venueMode of [false,true]){
-  let patch;const acct={id:account,status:'demo',balance:100000};
-  const q={eq(){return q;},select:async()=>({data:[{balance:99990}]})};
-  const ctx=vm.createContext({acct,venueMode,equity:100003,Number,Date,round2:x=>Math.round(x*100)/100,db:{from:()=>({update:value=>{patch=value;return q;}})}});
+ for(const changed of [true,false])for(const venueMode of [false,true]){
+  let patch=null;const acct={id:account,status:'demo',balance:100000};
+  const answer={data:[{balance:99990}]},q={eq(){return q;},select:async()=>answer},reading={eq(){return reading;},then(ok){return Promise.resolve(answer).then(ok);}};
+  const ctx=vm.createContext({acct,venueMode,background:false,open:[],floating:0,unpriced:0,stored:'before',enforceFields:()=>changed?'after':'before',equity:100003,Number,Date,round2:x=>Math.round(x*100)/100,db:{from:()=>({select:()=>reading,update:value=>{patch=value;return q;}})}});
   vm.runInContext('async function run(){'+block+'return equity;}',ctx);const equity=await ctx.run();
-  if(!venueMode){assert.equal('balance' in patch,false);assert.equal(acct.balance,99990);assert.equal(equity,99993);}
+  if(!venueMode){if(changed)assert.equal('balance' in patch,false);else assert.equal(patch,null,'nothing changed, nothing written');assert.equal(acct.balance,99990);assert.equal(equity,99993);}
   else assert.equal(patch.balance,100000,'broker-owned venue synchronisation retains its existing path');
  }
 });

@@ -2224,6 +2224,9 @@ async function strikeOutRun(db: Db, acct: Acct, open: Tr[]): Promise<Tr[]> {
 
 // Is the hub's tick-by-tick risk engine covering open accounts right now? Fails closed (false) on any doubt.
 const FULL_SWEEP_WITH_HUB_S = 28;
+// Practice (demo) accounts in that pass: the hub fires their stops, targets and pending orders on every tick and they have no
+// loss limits, so their backup check runs every 2 minutes while the hub covers. Real challenge accounts keep the 30 s pass.
+const DEMO_SWEEP_WITH_HUB_S = 118;
 async function hubRiskCovering(): Promise<boolean> {
   const url = Deno.env.get("HUB_INGEST_URL");
   if (!url) return false;
@@ -2398,7 +2401,8 @@ function weekendCloseWindow(at: Date): boolean {
   return (day === 5 && minute >= 20 * 60 + 45) || day === 6 || (day === 0 && minute < 21 * 60);
 }
 
-async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number; floating: number; unpriced: number }> {
+// background: a server-side pass (sweep or hub) that uses only the decisions made here, not a freshly re-read balance.
+async function enforce(db: Db, acct: Acct, background = false): Promise<{ open: Tr[]; equity: number; floating: number; unpriced: number }> {
   let quoteRiskUnavailable = false;
   let infinityMonthlyBlocked = false;
   // The database checks persisted portfolio quotes before SL/TP can change
@@ -2419,6 +2423,7 @@ async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number
       if (Object.prototype.hasOwnProperty.call(guard, key)) (acct as any)[key] = guard[key];
     }
   }
+  const stored = enforceFields(acct);   // what the database holds now
   // Latch the daily entry pause before protective closes or pending fills.
   if (acct.challenge_type === "infinity" && acct.status === "active" && acct.daily_profit_cap_pct != null && (acct.venue ?? "ipfx") === "ipfx") {
     const { data: daily, error } = await db.rpc("fn_infinity_daily_entry_limit", { p_account: acct.id });
@@ -2786,7 +2791,11 @@ async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number
   }
 
   const expectedStatus = acct.status;
-  const saved = await db.from("trading_accounts").update({
+  const unchanged = !venueMode && enforceFields(acct) === stored;
+  if (unchanged && background) return { open, equity, floating: round2(floating), unpriced };
+  // Nothing to write: read the same row instead, so a page still gets the latest balance and any status change made meanwhile.
+  const saved = unchanged ? await db.from("trading_accounts").select("status,breach_reason,balance").eq("id", acct.id).eq("status", expectedStatus)
+    : await db.from("trading_accounts").update({
     ...(venueMode ? { balance: acct.balance } : {}), day_start_equity: acct.day_start_equity,
     day_start_date: acct.day_start_date, status: acct.status,
     breach_reason: acct.breach_reason,
@@ -2814,6 +2823,13 @@ async function enforce(db: Db, acct: Acct): Promise<{ open: Tr[]; equity: number
   }
 
   return { open, equity, floating: round2(floating), unpriced };
+}
+
+// The account fields enforce() may change. Compared before and after, so a pass that changed nothing writes nothing (it used to
+// rewrite every account on every pass, changed or not).
+function enforceFields(a: Acct): string {
+  const n = (v: unknown) => v == null ? null : Number(v);
+  return JSON.stringify([n(a.day_start_equity), a.day_start_date ?? null, a.status, a.breach_reason ?? null, n(a.trailing_peak), a.trailing_peak_date ?? null]);
 }
 
 async function usedMarginUsd(open: Tr[]): Promise<number | null> {
@@ -3522,7 +3538,7 @@ const handleRequest = async (req: Request): Promise<Response> => {
       // Demo accounts too: their stops, take-profits and pending orders must fire even when the trader is offline.
       if (!acct || (acct.access_revoked_at && acct.status !== "breached") || !(isTradableAccount(acct as Acct) || acct.status === "breached")) { results.push({ id, skipped: true }); continue; }
       try {
-        const r = await enforce(hubDb, acct as Acct);
+        const r = await enforce(hubDb, acct as Acct, true);
         results.push({ id, open: r.open.length, equity: r.equity, status: (acct as Acct).status });
       } catch (e) { results.push({ id, error: String(e).slice(0, 120) }); }
     }
@@ -3534,6 +3550,9 @@ if (body.action === "sweep") {
  // backup. While the hub reports itself healthy, the per-account pass runs every 30 s instead of every 10 s; the moment
  // the hub is unhealthy, unreachable or behind, it runs every 10 s again. Pass candidates and price alerts stay every 10 s.
  // (Nov 2026: the 10 s pass was ~90% of the project's API traffic and egress, around the clock.)
+ // (Dec 2026: pg_net sends queued calls in batches and waits for the whole batch, so a 15 s full pass held back the next
+ // quote-pump start and pushed prices stopped for ~6 s every 30 s. While the hub covers, answer at once and finish the pass
+ // in the background. Without the hub, keep the caller waiting as before, so the full pass repeats as soon as it can.)
  const secret=req.headers.get("x-cron-secret"),expected=Deno.env.get("CRON_SECRET");
  if(!expected||secret!==expected)return err("Not authorized",401);
  const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -3541,14 +3560,16 @@ if (body.action === "sweep") {
  if(lease.error||(lease.data!==true&&lease.data!==false))return new Response(JSON.stringify({ok:false,error:"SWEEP_LEASE_UNAVAILABLE"}),{headers:{...CORS,"Content-Type":"application/json"}});
  if(lease.data===false)return new Response(JSON.stringify({ok:true,skipped:"previous sweep still running"}),{headers:{...CORS,"Content-Type":"application/json"}});
  const failures=[],warnings=[];let visited=0,checked=0,breached=0,unvisited=0,alertsFired=0,hubState="unknown";
+ const hubCovering=await hubRiskCovering();
+ const pass=async()=>{
  try {
-  const ids=new Set();
+  const ids=new Set(),offFeed=new Set();   // offFeed: accounts in a market the hub gets no prices for
   for(const [table,status]of [["trades","open"],["pending_orders","pending"]]) {
    for(let from=0;;from+=1000){
-    const {data:page,error}=await db.from(table).select("account_id").eq("status",status).order("id").range(from,from+999);
+    const {data:page,error}=await db.from(table).select("account_id,symbol").eq("status",status).order("id").range(from,from+999);
     if(error){failures.push({stage:"scan",table,code:error.code??"SCAN_FAILED"});break;}
     if(!page?.length)break;
-    for(const row of page)ids.add(row.account_id);
+    for(const row of page){ids.add(row.account_id);if(!FXCM_SYMBOLS[row.symbol])offFeed.add(row.account_id);}
     if(page.length<1000)break;
    }
   }
@@ -3556,7 +3577,6 @@ if (body.action === "sweep") {
   try{const{data:ready,error}=await db.rpc("fn_pass_candidates");if(error)failures.push({stage:"pass_candidates",code:error.code??"QUERY_FAILED"});else for(const row of ready??[]){ids.add(String(row.account_id));passIds.add(String(row.account_id));}}
   catch{failures.push({stage:"pass_candidates",code:"QUERY_FAILED"});}
   try{alertsFired = await evaluateAlerts(db, null);}catch{warnings.push("ALERT_CHECK_FAILED");}
-  const hubCovering=await hubRiskCovering();
   // Each call may run on a fresh isolate, so the time of the last full pass is kept in the database. Any error -> full pass.
   let fullDue=true;
   if(hubCovering){try{const r=await db.rpc("engine_sweep_full_due",{p_seconds:FULL_SWEEP_WITH_HUB_S});fullDue=r.error?true:r.data!==false;}catch{fullDue=true;}}
@@ -3567,6 +3587,22 @@ if (body.action === "sweep") {
    // (accounts at their target with nothing open, which the hub does not watch) are still checked now.
    for(const id of [...ids])if(!passIds.has(String(id)))ids.delete(id);
   }
+  else if(hubCovering){
+   // One query settles which accounts need no check now: suspended ones (never acted on), and practice accounts until their
+   // 2-minute turn. Any error leaves everyone in.
+   try{
+    const turn=await db.rpc("engine_sweep_demo_due",{p_seconds:DEMO_SWEEP_WITH_HUB_S}),demoDue=turn.error||turn.data!==false;
+    const all=[...ids];
+    for(let i=0;i<all.length;i+=150){
+     const{data:rows,error}=await db.from("trading_accounts").select("id,status,phase,challenge_type,access_revoked_at").in("id",all.slice(i,i+150));
+     if(error)break;
+     for(const a of rows??[]){
+      const demo=a.status==="demo"&&a.phase==="demo"&&a.challenge_type==="demo";
+      if((a.access_revoked_at&&a.status!=="breached")||(demo&&!demoDue&&!offFeed.has(a.id)&&!passIds.has(String(a.id))))ids.delete(a.id);
+     }
+    }
+   }catch{/* everyone is checked */}
+  }
   const queue=[...ids].sort(()=>Math.random()-.5),deadline=Date.now()+40000;
   for(const id of queue){
    if(Date.now()>deadline)break;
@@ -3575,7 +3611,7 @@ if (body.action === "sweep") {
     const{data:acct,error}=await db.from("trading_accounts").select("*").eq("id",id).maybeSingle();
     if(error){failures.push({id,stage:"account",code:error.code??"LOOKUP_FAILED"});continue;}
     if(!acct||(acct.access_revoked_at && acct.status !== "breached")||!(isTradableAccount(acct as Acct) || acct.status === "breached"))continue;
-    const before=acct.status;await enforce(db, acct as Acct);checked++;
+    const before=acct.status;await enforce(db, acct as Acct, true);checked++;
     // enforce() keeps acct.status in step with the database (it re-reads the row when its own save loses a race).
     if(before==="active"&&acct.status==="breached")breached++;
    }catch{failures.push({id,stage:"enforce",code:"ACCOUNT_ENFORCE_FAILED"});}
@@ -3586,7 +3622,17 @@ if (body.action === "sweep") {
   try{const{error}=await db.rpc("release_engine_sweep");if(error)failures.push({stage:"release",code:error.code??"LEASE_RELEASE_FAILED"});}
   catch{failures.push({stage:"release",code:"LEASE_RELEASE_FAILED"});}
  }
- return new Response(JSON.stringify({ok:failures.length===0,swept:visited,checked,unvisited,breached,alerts_fired:alertsFired,mode:hubState,failures,warnings}),{headers:{...CORS,"Content-Type":"application/json"}});
+ return {ok:failures.length===0,swept:visited,checked,unvisited,breached,alerts_fired:alertsFired,mode:hubState,failures,warnings};
+ };
+ const reply=(b:unknown)=>new Response(JSON.stringify(b),{headers:{...CORS,"Content-Type":"application/json"}});
+ // deno-lint-ignore no-explicit-any
+ const edge=(globalThis as any).EdgeRuntime;
+ if(hubCovering&&typeof edge?.waitUntil==="function"){
+  // Nothing reads the reply, so problems go to the function log instead.
+  edge.waitUntil(pass().then((r)=>{if(!r.ok||r.warnings.length)console.warn("sweep",JSON.stringify(r));},(e)=>console.error("sweep failed",String(e))));
+  return reply({ok:true,sweeping:"background"});
+ }
+ return reply(await pass());
 }
 
 

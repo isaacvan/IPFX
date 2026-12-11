@@ -633,8 +633,17 @@ async function equityGuard(db: Db) {
       }
       // Owned copies no longer open at the broker were closed by their broker stop: record them from the receipt.
       const open = new Set(snap.positionIds);
-      const { data: legs } = await db.from("book_orders").select("id,broker_position_id").eq("ongoing_copy_connection_id", Number(c.id)).eq("event", "open").eq("status", "filled");
-      for (const leg of legs ?? []) if (leg.broker_position_id && !open.has(String(leg.broker_position_id))) await db.rpc("fn_record_ongoing_broker_close", { p_open_id: leg.id });
+      const { data: legs } = await db.from("book_orders").select("id,broker_position_id,book,source_trade_id,qty").eq("ongoing_copy_connection_id", Number(c.id)).eq("event", "open").eq("status", "filled");
+      const gone = (legs ?? []).filter((leg: Record<string, unknown>) => leg.broker_position_id && !open.has(String(leg.broker_position_id)));
+      // Copies whose close is already recorded in full need nothing more (they used to be re-recorded every 10 seconds for ever).
+      // If this lookup fails, every one is offered again, as before: recording is idempotent.
+      const done = new Map<string, number>();
+      if (gone.length) {
+        const { data: exits } = await db.from("book_orders").select("book,source_trade_id,broker_confirmed_qty").eq("dispatch_state", "confirmed").neq("event", "open")
+          .in("book", [...new Set(gone.map((l: Record<string, unknown>) => String(l.book)))]).order("id", { ascending: false }).limit(1000);
+        for (const x of exits ?? []) done.set(x.book + ":" + x.source_trade_id, (done.get(x.book + ":" + x.source_trade_id) ?? 0) + Number(x.broker_confirmed_qty ?? 0));
+      }
+      for (const leg of gone) if (!((done.get(leg.book + ":" + leg.source_trade_id) ?? 0) >= Number(leg.qty) && Number(leg.qty) > 0)) await db.rpc("fn_record_ongoing_broker_close", { p_open_id: leg.id });
       out.push({ account: accountId, day_pnl: decision?.day_pnl ?? null });
     } catch (e) { out.push({ account: accountId, error: String(e).slice(0, 120) }); }
   }));
