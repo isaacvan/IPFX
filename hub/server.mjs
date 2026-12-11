@@ -11,6 +11,7 @@ import { fxcmRates, relayStats } from './fxcm-relay.mjs';
 import { Copier } from './copier.mjs';
 import { News } from './news.mjs';
 import { createFeedLog } from './feed-log.mjs';
+import { PriceFeed } from './price-feed.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -129,7 +130,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
+      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
     }
     // Public chart history for IPFX Markets (same answer format as the chart-candles Edge Function, which stays as the fallback).
     if (req.method === 'GET' && req.url.startsWith('/candles?')) {
@@ -279,6 +280,11 @@ setInterval(() => {
 // keep 6 hours of ticks; save them once a minute so a restart (deploy, reboot) keeps chart history
 setInterval(() => { ticks.prune(); ticks.save(); }, 60_000).unref();
 for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save(); process.exit(0); });
+
+// Price feed on the hub (11 Dec 2026): the loop in price-feed.mjs supplies prices while price_feed_state.hub_feed_mode is 'live';
+// while it does, pg_cron leaves the engine's pump alone. Off, or stalled for 6 seconds, and the engine's pump is back (below).
+const priceFeed = new PriceFeed({ rpc, engine, ingest, quotes, log });
+if (env.HUB_PRICE_FEED !== 'off') priceFeed.start();
 
 // Price feed keeper (Big Build step 2): pg_cron starts the engine's price pump every 10s. If no price has arrived for 4s (the database
 // scheduler stalled), the hub starts the pump itself. While pg_cron works the hub never needs to, so runs are not doubled.

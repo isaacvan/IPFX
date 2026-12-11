@@ -54,7 +54,7 @@ import { sendLifecycleEmail } from "../_shared/lifecycle-email.ts";
 import { insertAccountFromPreset as insertFromPresetShared } from "../_shared/provisioning.ts";
 import { feedConfig, feedQuote, loadFeedInstruments, openFeedSession, type FeedInstrument, type FeedSession } from "../_shared/tradelocker-feed.ts";
 import { CTraderStream, mapSymbols, PT as CT, signIn, type CTraderCreds } from "../_shared/ctrader-feed.ts";
-import { decryptSecret, encryptSecret } from "../_shared/tradelocker-crypto.ts";
+import { decryptSecret, encryptSecret, jwtExpiresAt } from "../_shared/tradelocker-crypto.ts";
 import { closedPositions, instrumentNames, readAccount, refresh as tlRefresh, jwtExpiresAt as tlJwtExpiresAt } from "../_shared/venue-tradelocker.ts";
 import { closePosition as tlClosePosition } from "../_shared/tradelocker.ts";
 import { TL_SYMBOLS } from "../_shared/tradelocker-feed.ts";
@@ -983,6 +983,12 @@ async function quickRead<T>(query: PromiseLike<{ data: T | null }>, ms = 1500): 
 async function runQuotePump(db: Db, durationMs: number): Promise<{ ticks: number; pushed: number }> {
   const until = Date.now() + durationMs;
   const runId = crypto.randomUUID();
+  // Price feed on the hub (11 Dec 2026): while the hub is saving prices this pump stands aside (pg_cron no longer starts it then;
+  // this covers a start from anywhere else). If the hub stops, its hold lapses within 6 seconds and this pump runs as before.
+  {
+    const hubFeed = await quickRead<{ hub_feed_mode?: string | null; hub_feed_until?: string | null }>(db.from("price_feed_state").select("hub_feed_mode,hub_feed_until").eq("id", true).maybeSingle());
+    if (hubFeed?.hub_feed_mode === "live" && hubFeed.hub_feed_until && Date.parse(hubFeed.hub_feed_until) > Date.now()) return { ticks: 0, pushed: 0 };
+  }
   let feedMode: "fxcm" | "shadow" | "tradelocker" = "fxcm";
   let ctMode = false;
   let feedConn: string | null = null;
@@ -3514,6 +3520,37 @@ const handleRequest = async (req: Request): Promise<Response> => {
     }
     const res = await job;
     return new Response(JSON.stringify({ ok: true, ...res }), { headers: { ...CORS, "Content-Type": "application/json" } });
+  }
+
+  // Price feed on the hub (11 Dec 2026): the hub runs the price loop itself and asks here, about every 20 minutes, for a fresh
+  // TradeLocker access pass (renewed here when close to expiry) and the instrument list. The account's stored login and refresh
+  // token never leave this function; only the short-lived access pass does, and only to the hub (its own secret).
+  if (body.action === "hub_feed_session") {
+    if (!hubSecretOk(req.headers.get("x-hub-secret"))) return err("Not authorized", 401);
+    const fdb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: cfg } = await fdb.from("platform_config").select("price_feed,price_feed_connection_id").eq("id", true).maybeSingle();
+    if (cfg?.price_feed !== "tradelocker") return new Response(JSON.stringify({ ok: false, reason: "feed_not_tradelocker" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try {
+      const sess = await openFeedSession(fdb, cfg.price_feed_connection_id ?? null);
+      const { data: st } = await fdb.from("price_feed_state").select("instruments,instruments_at,max_rate").eq("id", true).maybeSingle();
+      let instruments: FeedInstrument[] | null = Array.isArray(st?.instruments) && st.instruments.length && st?.instruments_at &&
+        Date.now() - Date.parse(st.instruments_at) < 6 * 3600_000 ? st.instruments : null;
+      let maxRate = Number(st?.max_rate) || 0;
+      if (!instruments) {
+        instruments = await loadFeedInstruments(sess);
+        try {
+          const c = await feedConfig(sess) as { rateLimits?: { rateLimitType: string; measure: string; intervalNum: number; limit: number }[] };
+          const q = (c.rateLimits ?? []).find((r) => r.rateLimitType === "QUOTES");
+          if (q && q.measure === "SECONDS" && q.intervalNum > 0) maxRate = (q.limit / q.intervalNum) * 0.8;
+        } catch (_) { /* keep the previous ceiling */ }
+        await fdb.from("price_feed_state").update({ instruments, instruments_at: new Date().toISOString(), max_rate: maxRate || null }).eq("id", true);
+      }
+      return new Response(JSON.stringify({ ok: true, accessToken: sess.accessToken, accNum: sess.accNum, expiresAt: jwtExpiresAt(sess.accessToken),
+        instruments, maxRate: maxRate || 8 }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    } catch (e) {
+      await logFeedEvent(fdb, "outage", null, "hub feed session failed: " + String(e).slice(0, 150));
+      return new Response(JSON.stringify({ ok: false, reason: String(e).slice(0, 120) }), { status: 502, headers: { ...CORS, "Content-Type": "application/json" } });
+    }
   }
 
   // The hub's two calls (dedicated secret, no user session): instrument specs for its P&L estimates, and
