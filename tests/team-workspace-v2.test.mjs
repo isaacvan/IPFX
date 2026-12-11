@@ -48,7 +48,7 @@ test('workspace pages load the shared shell and stay out of search engines', () 
     assert.match(h, /noindex,nofollow,noarchive/);
     assert.match(h, /\/assets\/css\/team-os\.css/);
     assert.match(h, /\/assets\/js\/team-shell\.js/);
-    assert.match(h, /supabase-js@2\.57\.4/);
+    assert.match(h, /\/assets\/vendor\/supabase-js-2\.57\.4\.js/);
   }
   assert.ok(!fs.existsSync(new URL('../workspace/__mock', import.meta.url)), 'test harness is not shipped');
 });

@@ -18,7 +18,7 @@ test('owner setup UI handles saved-but-unsampled monitors, stale reads and faile
    if(url.hostname==='fixture.test'){
     const path=url.pathname.slice(1);if(['team-treasury.html','assets/js/team-treasury.js','assets/css/team-books.css'].includes(path))return route.fulfill({contentType:path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html',body:fs.readFileSync(new URL('../'+path,import.meta.url),'utf8')});
    }
-   if(url.hostname==='cdn.jsdelivr.net')return route.fulfill({contentType:'text/javascript',body:"window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'synthetic-session'}}})}})};"});
+   if(url.hostname==='cdn.jsdelivr.net'||url.pathname.startsWith('/assets/vendor/supabase-js'))return route.fulfill({contentType:'text/javascript',body:"window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'synthetic-session'}}})}})};"});
    if(url.pathname.endsWith('/ladder-admin')){
     const headers={'Access-Control-Allow-Origin':'https://fixture.test','Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'authorization,content-type'};
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers,body:''});

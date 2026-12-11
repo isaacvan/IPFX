@@ -24,7 +24,7 @@ test('owner sees fresh source closes, blocked live controls and persistent backe
    const p=new URL('..'+u.pathname,import.meta.url);
    return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:fs.existsSync(p)?fs.readFileSync(p,'utf8'):''});
   }
-  if(u.hostname==='cdn.jsdelivr.net')return route.fulfill({contentType:'text/javascript',body:"window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture-only'}}})}})};"});
+  if(u.hostname==='cdn.jsdelivr.net'||u.pathname.startsWith('/assets/vendor/supabase-js'))return route.fulfill({contentType:'text/javascript',body:"window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture-only'}}})}})};"});
   if(u.pathname.includes('/functions/v1/')){
    const headers={'Access-Control-Allow-Origin':'https://fixture.test','Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'authorization,content-type'};
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers,body:''});

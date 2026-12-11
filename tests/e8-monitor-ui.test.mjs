@@ -19,7 +19,7 @@ test('owner monitor renders freshness, clears credentials and submits reverse pa
   const req=route.request(),url=new URL(req.url());
   if(url.pathname==='/team-e8-monitor.html')return route.fulfill({contentType:'text/html',body:fs.readFileSync(new URL('../team-e8-monitor.html',import.meta.url),'utf8')});
   if(url.pathname==='/assets/js/team-e8-monitor.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(new URL('../assets/js/team-e8-monitor.js',import.meta.url),'utf8')});
-  if(url.hostname==='cdn.jsdelivr.net')return route.fulfill({contentType:'text/javascript',body:"window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture-owner-session'}}})}})};"});
+  if(url.hostname==='cdn.jsdelivr.net'||url.pathname.startsWith('/assets/vendor/supabase-js'))return route.fulfill({contentType:'text/javascript',body:"window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture-owner-session'}}})}})};"});
   if(url.pathname.includes('/functions/v1/')){
    const headers={'Access-Control-Allow-Origin':'https://fixture.test','Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'authorization,content-type'};
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers,body:''});

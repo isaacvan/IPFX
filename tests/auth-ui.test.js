@@ -10,7 +10,7 @@ const trading = fs.readFileSync(path.join(root, 'trading.html'), 'utf8');
 
 test('website and Markets login use the pinned Supabase client with bounded waits', () => {
   for (const html of [login, trading]) {
-    assert.match(html, /@supabase\/supabase-js@2\.57\.4\/dist\/umd\/supabase\.min\.js/);
+    assert.match(html, /\/assets\/vendor\/supabase-js-2\.57\.4\.js/);
     assert.match(html, /Promise\.race\(\[signIn,\s*timeout\]\)/);
   }
   assert.doesNotMatch(login, /error\.status\s*===\s*400/);
