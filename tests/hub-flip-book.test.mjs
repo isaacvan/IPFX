@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd } from '../hub/flip-book.mjs';
+import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd, exitType } from '../hub/flip-book.mjs';
 
 const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222';
 const A1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', A2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', AV1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -162,4 +162,34 @@ test('demo account: places the flipped order with its stop and records the fill'
   const fill = await d.open({ id: tid(), s: 'XAUUSD', side: 'sell', lots: 0.3, stop: 4003.33 });
   assert.equal(sent[0].side, 'sell'); assert.equal(sent[0].qty, 0.3); assert.equal(sent[0].routeId, 7); assert.equal(sent[0].stopLoss, 4003.33);
   assert.equal(fill.positionId, '456'); assert.equal(fill.px, 3999.9);
+});
+
+test('trade history: closed flips like a broker history (average exit after a part-close, fee), open flips at the live price', () => {
+  const { fb, clock, setQ, dir } = book();
+  fs.writeFileSync(path.join(dir, 'none.env'), 'FLIP_FEE_PER_LOT=6\n'); fb.envPath = path.join(dir, 'none.env'); fb.readEnv();
+  const e1 = openEv(U1, A1);                          // trader buys -> flip sells 0.3 at the bid 4000.0
+  fb.onIntent(e1);
+  clock.t += 60_000; setQ('XAUUSD', 3998.0, 3998.3);
+  fb.onIntent({ k: 'partial', id: e1.id, s: 'XAUUSD', p: 3998, f: 0.5, r: 'partial' });   // half closed at the ask 3998.3
+  clock.t += 60_000; setQ('XAUUSD', 3996.0, 3996.3);
+  fb.onIntent({ k: 'close', id: e1.id, s: 'XAUUSD', p: 3996, r: 'tp' });                     // rest at 3996.3
+  const e2 = openEv(U2, A2, { sd: 'sell' });          // trader sells -> flip buys at the ask 3996.3
+  fb.onIntent(e2);
+  setQ('XAUUSD', 3997.3, 3997.6);
+  const v = fb.trades('7d');
+  assert.equal(v.closed.length, 1);
+  const c = v.closed[0];
+  assert.equal(c.side, 'sell'); assert.equal(c.lots, 0.3); assert.equal(c.open, 4000);
+  assert.equal(c.close, 3997.3);                                  // (3998.3 + 3996.3) / 2
+  assert.equal(c.pnl, 81); assert.equal(c.fee, -1.8); assert.equal(c.net, 79.2);
+  assert.equal(c.exitType, 'Trader take profit'); assert.equal(c.trader, U1.slice(0, 8));
+  assert.deepEqual([v.summary.trades, v.summary.pnl, v.summary.fee, v.summary.net, v.summary.amount], [1, 81, -1.8, 79.2, 0.3]);
+  assert.equal(v.open.length, 1);
+  assert.equal(v.open[0].side, 'buy'); assert.equal(v.open[0].mark, 3997.3); assert.equal(v.open[0].pnl, 30);
+  assert.equal(v.summary.openPnl, 30);
+  assert.equal(fb.trades('today').closed.length, 1);
+  clock.t += 8 * 86_400_000;
+  assert.equal(fb.trades('7d').closed.length, 0); assert.equal(fb.trades('all').closed.length, 1);
+  assert.equal(fb.trades('bogus').range, '7d');
+  assert.equal(exitType('flip_stop'), 'Stop loss'); assert.equal(exitType('stop_loss_rule'), 'Trader closed (stop loss rule)');
 });

@@ -120,6 +120,13 @@ async function verify(token) {
 }
 
 // ---------- HTTP ----------
+const TEAM_ORIGINS = ['https://ipfxcapital.com', 'https://www.ipfxcapital.com'];
+const flipViews = new Map();                       // token tail -> {n, at}; at most 30 requests a minute per sign-in
+function flipViewLimit(key) {
+  const now = Date.now(), v = flipViews.get(key);
+  if (!v || now - v.at > 60_000) { flipViews.set(key, { n: 1, at: now }); if (flipViews.size > 5_000) flipViews.clear(); return true; }
+  return ++v.n <= 30;
+}
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
@@ -165,6 +172,25 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/flip') {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
       return send(res, 200, { ok: true, ...flipBook.report() });
+    }
+    // Flipped book trade history for the team workspace (workspace/flip.html). Signed-in team members with the two-step sign-in,
+    // and only the user ids listed in FLIP_VIEW_ALLOW (/etc/ipfx-flip.env). Served from memory and a file here: no database reads.
+    if (req.url === '/flip/trades' || req.url.startsWith('/flip/trades?')) {
+      const origin = req.headers.origin;
+      const cors = TEAM_ORIGINS.includes(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
+      const reply = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors }); res.end(JSON.stringify(body)); };
+      if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+      if (req.method !== 'GET') return reply(405, { ok: false });
+      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      if (!flipViewLimit(token.slice(-24) || 'none')) return reply(429, { ok: false, error: 'busy' });
+      let aal = null; try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal; } catch { /* not a token */ }
+      const uid = await verify(token);
+      if (!uid || uid === 'loadtest') return reply(401, { ok: false, error: 'sign_in' });
+      if (aal !== 'aal2') return reply(403, { ok: false, error: 'two_step' });
+      const allow = String(flipBook.env.FLIP_VIEW_ALLOW || '').split(/[\s,]+/).filter(Boolean);
+      if (!allow.includes(uid)) return reply(403, { ok: false, error: 'not_open' });
+      const range = new URL(req.url, 'http://hub').searchParams.get('range') || '7d';
+      return reply(200, { ok: true, ...flipBook.trades(range) });
     }
     // Frequent price-feed notes from the engine. Secret only; kept in a file here so they cost the database nothing.
     if (req.method === 'POST' && req.url === '/feed-log') {

@@ -23,9 +23,10 @@ import { join } from 'node:path';
 import { INSTRUMENTS } from './price-feed.mjs';
 
 export const DEFAULTS = { mode: 'paper', lots: 0.3, lossOver: 100, hours: 72, maxOpen: 3, perTrader: 1, dropAfter: 200, dailyStop: 400,
-  maxLossPerTrade: 100, ladder: [1500, 2000, 2500] };
+  maxLossPerTrade: 100, feePerLot: 0, ladder: [1500, 2000, 2500] };
 const ENV_KEYS = { FLIP_MODE: 'mode', FLIP_LOTS: 'lots', FLIP_LOSS_OVER: 'lossOver', FLIP_HOURS: 'hours', FLIP_MAX_OPEN: 'maxOpen',
-  FLIP_PER_TRADER: 'perTrader', FLIP_DROP_AFTER: 'dropAfter', FLIP_DAILY_STOP: 'dailyStop', FLIP_MAX_LOSS_PER_TRADE: 'maxLossPerTrade' };
+  FLIP_PER_TRADER: 'perTrader', FLIP_DROP_AFTER: 'dropAfter', FLIP_DAILY_STOP: 'dailyStop', FLIP_MAX_LOSS_PER_TRADE: 'maxLossPerTrade',
+  FLIP_FEE_PER_LOT: 'feePerLot' };   // commission per lot, round turn (the HeroFX demo is zero commission)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TL_BASE = 'https://demo.tradelocker.com/backend-api';
 // IPFX symbol -> TradeLocker name (same table as supabase/functions/_shared/tradelocker-feed.ts)
@@ -39,6 +40,11 @@ export const round = (v, d = 2) => (Number.isFinite(v) ? Math.round(v * 10 ** d)
 const dirOf = (side) => (side === 'buy' ? 1 : -1);
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const short = (u) => String(u).slice(0, 8);
+// How a flipped trade ended, in the words of a broker's trade history.
+const EXIT_TYPES = { flip_stop: 'Stop loss', trader_trade_gone: 'Trader closed', partial: 'Partial', close: 'Trader closed', manual: 'Trader closed',
+  sl: 'Trader stop loss', stop_loss: 'Trader stop loss', tp: 'Trader take profit', take_profit: 'Trader take profit' };
+export const exitType = (r) => EXIT_TYPES[r] || (r ? 'Trader closed (' + String(r).replace(/_/g, ' ').slice(0, 30) + ')' : 'Trader closed');
+const RANGES = { today: 0, '7d': 7, '30d': 30, all: null };
 
 export function parseEnv(text) {
   const out = {};
@@ -163,7 +169,7 @@ export class FlipBook {
     const q = this.quotes.get(ev.s), side = ev.sd === 'buy' ? 'sell' : 'buy';
     const lots = sizeFor(this.cfg, this.s.cum, this.s.peak), scale = Number(ev.sc), digits = INSTRUMENTS[ev.s]?.[0] ?? 5;
     const open = side === 'buy' ? q.a : q.b;
-    const p = { id: ev.id, u: ev.u, s: ev.s, side, lots, scale, digits, open, openedAt: this.now(), traderOpen: Number(ev.p),
+    const p = { id: ev.id, u: ev.u, s: ev.s, side, lots, scale, digits, open, openedAt: this.now(), traderOpen: Number(ev.p), traderTp: Number(ev.tp) || null, exitSum: 0, exitQty: 0,
       stop: stopFor({ side, open, lots, scale, cap: this.cfg.maxLossPerTrade, traderTp: ev.tp, digits }), remaining: 1, realised: 0, demo: null };
     this.s.positions[ev.id] = p; this.s.trades++; this.stats.opened++; this.dirty = true;
     this.log('flip open', short(ev.u), ev.s, side, lots, open, 'stop', p.stop);
@@ -180,6 +186,7 @@ export class FlipBook {
   settle(p, px, fraction, reason) {
     const part = fraction >= 1 ? p.remaining : p.remaining * fraction;
     p.realised += pnlUsd(p.side, p.open, px, p.lots * part, p.scale);
+    p.exitSum = (p.exitSum || 0) + px * part; p.exitQty = (p.exitQty || 0) + part;
     if (this.demo && p.demo?.positionId && !p.demo.closed) this.demoClose(p, p.remaining - part < 1e-9 ? 0 : round(p.lots * part, 2));
     p.remaining -= part;
     if (p.remaining > 1e-9) { this.dirty = true; return; }
@@ -188,7 +195,8 @@ export class FlipBook {
     this.s.days[day] = round((this.s.days[day] || 0) + res);
     this.s.perTrader[p.u] = round((this.s.perTrader[p.u] || 0) + res);
     if (this.s.perTrader[p.u] <= -this.cfg.dropAfter && !this.s.dropped.includes(p.u)) { this.s.dropped.push(p.u); this.log('flip trader dropped', short(p.u)); }
-    p.close = px; p.closedAt = this.now(); p.reason = reason; p.result = res;
+    p.close = p.exitQty > 0 ? round(p.exitSum / p.exitQty, p.digits ?? 5) : px; p.closedAt = this.now(); p.reason = reason; p.result = res;
+    p.fee = round(-(this.cfg.feePerLot || 0) * p.lots);
     delete this.s.positions[p.id];
     if (!(p.demoSending || p.demo?.positionId) || p.demo?.closed) this.record(p);
     else this.s.awaitingDemo = { ...(this.s.awaitingDemo || {}), [p.id]: p };
@@ -198,7 +206,7 @@ export class FlipBook {
   record(p) {
     if (!this.logPath) return;
     const row = { id: p.id, trader: short(p.u), symbol: p.s, side: p.side, lots: p.lots, open: p.open, close: p.close, opened_at: new Date(p.openedAt).toISOString(),
-      closed_at: new Date(p.closedAt).toISOString(), reason: p.reason, stop: p.stop, paper_usd: p.result,
+      closed_at: new Date(p.closedAt).toISOString(), reason: p.reason, stop: p.stop, paper_usd: p.result, fee: p.fee ?? 0, digits: p.digits ?? 5,
       demo: p.demo ? { open: p.demo.px ?? null, close: p.demo.closePx ?? null, usd: p.demo.usd ?? null, error: p.demo.error ?? null } : null };
     try { fs.appendFileSync(this.logPath, JSON.stringify(row) + '\n'); } catch (e) { this.log('flip log failed', String(e)); }
   }
@@ -297,6 +305,38 @@ export class FlipBook {
       eligibleTraders: eligible, dropped: this.s.dropped.map(short), perTrader: Object.fromEntries(Object.entries(this.s.perTrader).map(([u, v]) => [short(u), v])),
       skipped: this.s.skipped, demo: { configured: !!this.demo, connected: !!this.demo?.ok, balance: this.demo?.balance ?? null, startBalance: this.s.demo.startBalance,
         error: this.demo?.error ?? null }, recent };
+  }
+  // The trade history page (team workspace): every closed flip in the range like a broker's history, plus open flips at the live price.
+  trades(range = '7d') {
+    const days = Object.hasOwn(RANGES, range) ? RANGES[range] : 7, now = this.now();
+    const from = days == null ? 0 : days === 0 ? Date.parse(dayOf(now)) : now - days * 86_400_000;
+    let rows = [];
+    try {
+      rows = fs.readFileSync(this.logPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
+        .filter((r) => r && Date.parse(r.closed_at) >= from);
+    } catch { /* no trades yet */ }
+    const closed = rows.reverse().slice(0, 2000).map((r) => {
+      const fee = Number(r.fee) || 0, pnl = Number(r.paper_usd) || 0;
+      return { id: String(r.id).slice(0, 8), trader: r.trader, symbol: r.symbol, side: r.side, lots: r.lots, digits: r.digits ?? 5,
+        openedAt: r.opened_at, open: r.open, stop: r.stop, tp: null, closedAt: r.closed_at, close: r.close, exitType: exitType(r.reason),
+        fee, swap: 0, pnl, net: round(pnl + fee), demoUsd: r.demo?.usd ?? null };
+    });
+    const open = Object.values(this.s.positions).map((p) => {
+      const q = this.quotes.get(p.s), mark = q ? (p.side === 'buy' ? q.b : q.a) : null;
+      const live = mark == null ? null : round(p.realised + pnlUsd(p.side, p.open, mark, p.lots * p.remaining, p.scale));
+      return { id: p.id.slice(0, 8), trader: short(p.u), symbol: p.s, side: p.side, lots: round(p.lots * p.remaining, 2), digits: p.digits ?? 5,
+        openedAt: new Date(p.openedAt).toISOString(), open: p.open, stop: p.stop, tp: null, mark, priceAgeS: q ? Math.round((now - (q.at || 0)) / 1000) : null, pnl: live };
+    });
+    const sum = (k) => round(closed.reduce((a, r) => a + (Number(r[k]) || 0), 0));
+    return { at: new Date(now).toISOString(), range: Object.hasOwn(RANGES, range) ? range : '7d', mode: this.cfg.mode,
+      summary: { trades: closed.length, won: closed.filter((r) => r.net > 0).length, pnl: sum('pnl'), fee: sum('fee'), swap: 0, net: sum('net'), amount: round(closed.reduce((a, r) => a + r.lots, 0), 2),
+        openPnl: round(open.reduce((a, r) => a + (r.pnl || 0), 0)) },
+      book: { result: this.s.cum, bestPoint: this.s.peak, fallFromBest: round(this.s.cum - this.s.peak), trades: this.s.trades, startedAt: new Date(this.s.startedAt).toISOString(),
+        eligible: [...this.traders.entries()].filter(([u, t]) => t.e < -this.cfg.lossOver && !this.s.dropped.includes(u)).length, dropped: this.s.dropped.length,
+        nextLots: sizeFor(this.cfg, this.s.cum, this.s.peak), today: this.s.days[dayOf(now)] || 0 },
+      rules: { lots: this.cfg.lots, maxOpen: this.cfg.maxOpen, lossOver: this.cfg.lossOver, hours: this.cfg.hours, dropAfter: this.cfg.dropAfter, dailyStop: this.cfg.dailyStop,
+        maxLossPerTrade: this.cfg.maxLossPerTrade, feePerLot: this.cfg.feePerLot },
+      open, closed };
   }
 }
 const fmt = (v) => (v >= 0 ? '+$' : '-$') + Math.abs(Math.round(v)).toLocaleString('en-GB');

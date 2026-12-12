@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive">
+<title>Flip test · IPFX Team</title><link rel="icon" href="/desktop/build/icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/assets/css/team-os.css?v=20261016b">
+<style>
+.os-content{max-width:1720px;padding-left:24px;padding-right:24px}
+.fl-bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin:18px 0 10px}
+.fl-bar h2{margin:0;font-size:15px;font-weight:650}
+.fl-sum{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:13px;color:var(--ink2)}
+.fl-sum b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.fl-sum select{font:inherit;font-size:13px;padding:4px 8px;border-radius:8px;border:.5px solid var(--hair);background:var(--raised);color:var(--ink)}
+.fl table{min-width:1000px}
+.fl td,.fl th{font-size:12px}
+.fl th:first-child,.fl td:first-child{padding-left:14px}
+.fl td,.fl th{white-space:nowrap;padding:8px 6px}
+.fl td{font-variant-numeric:tabular-nums}
+.fl td.sym{font-weight:600}
+.fl .buy{color:var(--green);font-weight:600}.fl .sell{color:var(--red);font-weight:600}
+.fl .id{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--ink2)}
+.stat .v{font-size:20px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums}
+.stat .s{font-size:11.5px;color:var(--ink3);margin-top:2px}
+</style>
+<script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
+<body><div class="os-app">
+  <nav class="os-side" id="osSide" aria-label="Team workspace"></nav>
+  <div class="os-pane">
+    <header class="os-toolbar"><h1 id="osTitle">Flip test</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
+    <main class="os-content">
+      <p class="lede">Paper trades that take the opposite side of v3 traders who lost more than $100 in their first 72 hours. Filled at the live HeroFX bid and ask on the Oracle server. No money and no broker account are used.</p>
+      <div id="flStats"></div>
+      <div class="fl-bar"><h2>Open trades</h2><div class="fl-sum">Open P&amp;L: <b id="flOpenPnl">—</b></div></div>
+      <div class="tablewrap fl"><div class="scroll"><table><thead><tr>
+        <th>Instrument</th><th>Entry time (UK)</th><th>Side</th><th class="r">Amount</th><th class="r">Entry price</th><th class="r">SL price</th><th class="r">TP price</th><th class="r">Current price</th><th class="r">P&amp;L</th><th>Trader</th>
+      </tr></thead><tbody id="flOpen"><tr><td colspan="10" class="muted">Loading…</td></tr></tbody></table></div></div>
+      <div class="fl-bar"><h2>Trade history</h2>
+        <div class="fl-sum"><label for="flRange">Summary:</label><select id="flRange"><option value="today">Today</option><option value="7d" selected>Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All</option></select>
+          <span>Total P&amp;L: <b id="flPnl">—</b></span><span>Amount: <b id="flAmt">—</b></span><span>Fee: <b id="flFee">—</b></span><span>Swap: <b id="flSwap">—</b></span><span>Net: <b id="flNet">—</b></span></div></div>
+      <div class="tablewrap fl"><div class="scroll"><table><thead><tr>
+        <th>Instrument</th><th>Entry time (UK)</th><th>Type</th><th>Side</th><th class="r">Amount</th><th class="r">Entry price</th><th class="r">SL price</th><th class="r">TP price</th><th>Exit time (UK)</th><th class="r">Exit price</th><th class="r">Fee</th><th class="r">Swap</th><th class="r">P&amp;L</th><th class="r">Net P&amp;L</th><th>Trader</th>
+      </tr></thead><tbody id="flClosed"><tr><td colspan="15" class="muted">Loading…</td></tr></tbody></table></div></div>
+      <p class="foot" id="flFoot">Each flipped trade has its own stop: the trader's take-profit or a $100 loss, whichever is nearer. It closes when the trader closes. Fee is the commission per lot set on the server (the HeroFX demo is zero commission); swap is not modelled.</p>
+    </main>
+  </div>
+</div>
+<script src="/assets/js/team-shell.js?v=20261212a"></script>
+<script>
+(() => {
+  'use strict';
+  const HUB = 'https://hub.ipfxcapital.com/flip/trades';
+  const T = window.TeamOS; T.mount({ page: 'flip', title: 'Flip test' });
+  const $ = (id) => document.getElementById(id), esc = T.esc;
+  const money = (v) => v == null ? '—' : (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
+  const px = (v, d) => v == null ? '—' : Number(v).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true });
+  const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const when = (iso) => { const t = Date.parse(iso); if (!Number.isFinite(t)) return '—'; const p = Object.fromEntries(fmtTime.formatToParts(t).map((x) => [x.type, x.value])); return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}:${p.second}`; };
+  let last = 0, busy = false, stopped = false;
+
+  function stat(k, v, s, cls = '') { return `<div class="stat"><div class="k">${esc(k)}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div>`; }
+  function render(d) {
+    const b = d.book, r = d.rules;
+    $('flStats').innerHTML = `<div class="stats">
+      ${stat('Result since start', money(b.result), b.trades + ' trades since ' + when(b.startedAt).slice(0, 10), tone(b.result))}
+      ${stat('Today (UTC)', money(b.today), 'daily stop at ' + money(-r.dailyStop), tone(b.today))}
+      ${stat('Open P&L', money(d.summary.openPnl), d.open.length + ' of ' + r.maxOpen + ' open', tone(d.summary.openPnl))}
+      ${stat('Fall from best', money(b.fallFromBest), 'best point ' + money(b.bestPoint), tone(b.fallFromBest))}
+      ${stat('Next trade size', b.nextLots ? b.nextLots + ' lots' : 'Stopped', 'normal size ' + r.lots + ' lots')}
+      ${stat('Traders being flipped', String(b.eligible), b.dropped + ' dropped at ' + money(-r.dropAfter))}
+    </div>`;
+    $('flOpenPnl').textContent = money(d.summary.openPnl); $('flOpenPnl').className = tone(d.summary.openPnl);
+    $('flOpen').innerHTML = d.open.length ? d.open.map((t) => `<tr>
+      <td class="sym">${esc(t.symbol)}</td><td>${when(t.openedAt)}</td><td class="${t.side}">${t.side.toUpperCase()}</td><td class="r">${t.lots.toFixed(2)}</td>
+      <td class="r">${px(t.open, t.digits)}</td><td class="r">${px(t.stop, t.digits)}</td><td class="r">—</td>
+      <td class="r">${px(t.mark, t.digits)}${t.priceAgeS > 15 ? ' <span class="warn" title="Price is ' + t.priceAgeS + ' s old">•</span>' : ''}</td>
+      <td class="r ${tone(t.pnl)}">${money(t.pnl)}</td><td class="id" title="Trade ${esc(t.id)}">${esc(t.trader)}</td></tr>`).join('')
+      : `<tr><td colspan="10" class="muted">No open trades.${d.mode === 'off' ? ' The test is switched off.' : ''}</td></tr>`;
+    const s = d.summary;
+    [['flPnl', s.pnl], ['flFee', s.fee], ['flSwap', s.swap], ['flNet', s.net]].forEach(([id, v]) => { $(id).textContent = money(v); $(id).className = tone(v); });
+    $('flAmt').textContent = s.amount.toFixed(2);
+    $('flClosed').innerHTML = d.closed.length ? d.closed.map((t) => `<tr>
+      <td class="sym">${esc(t.symbol)}</td><td>${when(t.openedAt)}</td><td>${esc(t.exitType)}</td><td class="${t.side}">${t.side.toUpperCase()}</td><td class="r">${Number(t.lots).toFixed(2)}</td>
+      <td class="r">${px(t.open, t.digits)}</td><td class="r">${px(t.stop, t.digits)}</td><td class="r">—</td><td>${when(t.closedAt)}</td><td class="r">${px(t.close, t.digits)}</td>
+      <td class="r">${money(t.fee)}</td><td class="r">${money(t.swap)}</td><td class="r ${tone(t.pnl)}">${money(t.pnl)}</td><td class="r ${tone(t.net)}">${money(t.net)}</td>
+      <td class="id" title="Trade ${esc(t.id)}">${esc(t.trader)}</td></tr>`).join('')
+      : `<tr><td colspan="15" class="muted">No closed trades in this period yet.</td></tr>`;
+  }
+  async function load() {
+    if (busy || stopped) return; busy = true;
+    try {
+      const { data: { session } } = await T.sb.auth.getSession();
+      if (!session) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); return; }
+      const r = await fetch(HUB + '?range=' + encodeURIComponent($('flRange').value), { headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+      const j = await r.json().catch(() => null);
+      if (r.status === 401) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); return; }
+      if (r.status === 403) { stopped = true; T.status(j?.error === 'two_step' ? 'Sign in to Team with the two-step code' : 'This page is not open to your account'); return; }
+      if (!r.ok || !j?.ok) throw new Error('unavailable');
+      render(j); last = Date.now(); tick();
+    } catch { T.status('Oracle server not reachable — retrying'); }
+    finally { busy = false; }
+  }
+  function tick() { if (last && !stopped) T.status('Updated ' + Math.round((Date.now() - last) / 1000) + ' seconds ago'); }
+  $('refreshBtn').addEventListener('click', load);
+  $('flRange').addEventListener('change', load);
+  setInterval(() => { if (!document.hidden) load(); }, 5000);
+  setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body></html>
