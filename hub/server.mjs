@@ -12,6 +12,7 @@ import { Copier } from './copier.mjs';
 import { News } from './news.mjs';
 import { createFeedLog } from './feed-log.mjs';
 import { PriceFeed } from './price-feed.mjs';
+import { FlipBook } from './flip-book.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -69,6 +70,8 @@ let lastIngestAt = 0;
 // The same calendar feeds the Infinity v3 Stage 2/3 news blackout in the database (news_hub_save).
 const news = new News({ path: join(STATE_DIR, 'news.json'), log, save: (events) => rpc('news_hub_save', { p_events: events }) });
 const copier = new Copier({ quotes, rpc, log, news, risk });
+// Flipped book paper test (12 Dec 2026): the same trade events, flipped on paper (and on a TradeLocker demo account once a login is set).
+const flipBook = new FlipBook({ quotes, rpc, risk, log, stateDir: STATE_DIR, envPath: env.FLIP_ENV_PATH || '/etc/ipfx-flip.env' });
 
 function ingest(list) {
   const now = Date.now();
@@ -130,7 +133,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
+      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
     }
     // Public chart history for IPFX Markets (same answer format as the chart-candles Edge Function, which stays as the fallback).
     if (req.method === 'GET' && req.url.startsWith('/candles?')) {
@@ -154,7 +157,14 @@ const server = http.createServer(async (req, res) => {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
       const body = JSON.parse(await readBody(req, 64 * 1024) || '{}');
       const list = Array.isArray(body.e) ? body.e.slice(0, 50) : [body];
-      return send(res, 200, { ok: true, r: list.map((ev) => copier.onIntent(ev)) });
+      const r = list.map((ev) => copier.onIntent(ev));
+      for (const ev of list) flipBook.onIntent(ev);
+      return send(res, 200, { ok: true, r });
+    }
+    // Flipped book paper test: the full report (results, open trades, recent trades). Secret only.
+    if (req.method === 'GET' && req.url === '/flip') {
+      if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
+      return send(res, 200, { ok: true, ...flipBook.report() });
     }
     // Frequent price-feed notes from the engine. Secret only; kept in a file here so they cost the database nothing.
     if (req.method === 'POST' && req.url === '/feed-log') {
@@ -310,4 +320,5 @@ setInterval(() => {
 server.listen(PORT, '127.0.0.1', () => log(`ipfx-hub listening on ${PORT}, risk ${RISK_MODE}, ${restoredTicks} ticks restored`));
 news.start();
 copier.start();
+if (env.HUB_FLIP_BOOK !== 'off') flipBook.start();
 risk.start().then(() => log('risk watcher ready', JSON.stringify(risk.summary()))).catch((e) => log('risk start failed', String(e)));

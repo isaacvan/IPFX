@@ -1,0 +1,11 @@
+#!/bin/bash
+# Installed on the Oracle server as /usr/local/bin/ipfx-flip-set (root). Reads the TradeLocker Demo login for the flipped-book
+# paper test as KEY=VALUE lines on stdin and merges them into /etc/ipfx-flip.env (readable by the hub only). The hub re-reads
+# the file every minute, so no restart is needed. Only these four keys are accepted.
+set -euo pipefail
+f=/etc/ipfx-flip.env; keys='^(FLIP_TL_EMAIL|FLIP_TL_PASSWORD|FLIP_TL_SERVER|FLIP_TL_ACCOUNT_ID)='
+touch "$f"; tmp=$(mktemp)
+grep -vE "$keys" "$f" > "$tmp" || true
+tr -d '\r' | grep -E "$keys" >> "$tmp" || true
+install -m 640 -o root -g ipfxhub "$tmp" "$f"; rm -f "$tmp"
+echo "Saved. The hub picks it up within a minute."

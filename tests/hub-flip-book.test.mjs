@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd } from '../hub/flip-book.mjs';
+
+const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222';
+const A1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', A2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', AV1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+let n = 0;
+const tid = () => `dddddddd-dddd-4ddd-8ddd-${String(++n).padStart(12, '0')}`;
+const T0 = Date.UTC(2026, 11, 14, 10, 0, 0);
+
+function book({ traders, now } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flip-'));
+  const clock = { t: now ?? T0 };
+  const quotes = new Map([['XAUUSD', { b: 4000.0, a: 4000.3, at: clock.t }], ['EURUSD', { b: 1.1, a: 1.10002, at: clock.t }]]);
+  const fb = new FlipBook({ quotes, rpc: async () => ({}), stateDir: dir, envPath: path.join(dir, 'none.env'), now: () => clock.t });
+  fb.traders = new Map(Object.entries(traders ?? {
+    [U1]: { f: T0 - 5 * 86400_000, e: -250, a: new Set([A1]) },
+    [U2]: { f: T0 - 5 * 86400_000, e: -150, a: new Set([A2]) },
+  }));
+  const setQ = (s, b, a) => quotes.set(s, { b, a, at: clock.t });
+  return { fb, clock, quotes, setQ, dir };
+}
+const openEv = (u, a, extra = {}) => ({ k: 'open', id: tid(), u, a, s: 'XAUUSD', sd: 'buy', v: 1, p: 4000.3, sc: 100, ct: 100, te: T0, ...extra });
+
+test('rules default to the agreed setup and read overrides from the env file', () => {
+  assert.equal(DEFAULTS.lots, 0.3); assert.equal(DEFAULTS.lossOver, 100); assert.equal(DEFAULTS.hours, 72);
+  assert.equal(DEFAULTS.maxOpen, 3); assert.equal(DEFAULTS.perTrader, 1); assert.equal(DEFAULTS.dropAfter, 200); assert.equal(DEFAULTS.dailyStop, 400);
+  const c = configFrom(parseEnv('FLIP_LOTS=0.15\nFLIP_MAX_OPEN="2"\n# comment\nFLIP_MODE=off\nFLIP_TL_PASSWORD=x=y'));
+  assert.equal(c.lots, 0.15); assert.equal(c.maxOpen, 2); assert.equal(c.mode, 'off');
+  assert.equal(parseEnv('FLIP_TL_PASSWORD=x=y').FLIP_TL_PASSWORD, 'x=y');
+  assert.equal(configFrom({ FLIP_LOTS: '50' }).lots, 5);
+});
+
+test('drawdown ladder halves, quarters and stops', () => {
+  const c = { ...DEFAULTS };
+  assert.equal(sizeFor(c, 0, 0), 0.3);
+  assert.equal(sizeFor(c, -1600, 0), 0.15);
+  assert.equal(sizeFor(c, 0, 2100), 0.08);
+  assert.equal(sizeFor(c, 500, 3000), 0);
+});
+
+test('each flipped trade gets the nearer of the trader take-profit or the $ cap as its stop', () => {
+  // flipped sell at 4000; cap $100 at 0.3 lots of gold (100 oz) = 3.33 away
+  assert.equal(stopFor({ side: 'sell', open: 4000, lots: 0.3, scale: 100, cap: 100, traderTp: null, digits: 2 }), 4003.33);
+  assert.equal(stopFor({ side: 'sell', open: 4000, lots: 0.3, scale: 100, cap: 100, traderTp: 4002, digits: 2 }), 4002);
+  assert.equal(stopFor({ side: 'sell', open: 4000, lots: 0.3, scale: 100, cap: 100, traderTp: 4010, digits: 2 }), 4003.33);
+  assert.equal(stopFor({ side: 'buy', open: 4000, lots: 0.3, scale: 100, cap: 100, traderTp: 3999, digits: 2 }), 3999);
+  assert.equal(pnlUsd('sell', 4000, 3990, 0.3, 100), 300);
+});
+
+test('flips only eligible v3 losers after their first 72 hours, opposite way, one per trader, max open', () => {
+  const { fb } = book({ traders: {
+    [U1]: { f: T0 - 5 * 86400_000, e: -250, a: new Set([A1]) },
+    [U2]: { f: T0 - 3600_000, e: -500, a: new Set([A2]) },          // still inside the first 72 hours
+  } });
+  fb.onIntent(openEv(U1, AV1));                                   // a v1/v2 account of the same person: ignored
+  assert.equal(fb.openCount(), 0);
+  fb.onIntent(openEv(U2, A2));
+  assert.equal(fb.openCount(), 0); assert.equal(fb.s.skipped.inside_first_72h, 1);
+  const ev = openEv(U1, A1); fb.onIntent(ev);
+  const p = fb.s.positions[ev.id];
+  assert.equal(p.side, 'sell'); assert.equal(p.lots, 0.3); assert.equal(p.open, 4000.0); assert.equal(p.stop, 4003.33);
+  fb.onIntent(openEv(U1, A1));
+  assert.equal(fb.openCount(), 1); assert.equal(fb.s.skipped.one_per_trader, 1);
+});
+
+test('small first-72h losers are not flipped; max open is respected', () => {
+  const tr = {};
+  const users = [1, 2, 3, 4, 5].map((i) => `${String(i).repeat(8)}-1111-4111-8111-111111111111`);
+  users.forEach((u, i) => { tr[u] = { f: T0 - 5 * 86400_000, e: i === 4 ? -50 : -300, a: new Set([u.replace(/^.{8}/, 'eeeeeeee')]) }; });
+  const { fb } = book({ traders: tr });
+  for (const u of users) fb.onIntent(openEv(u, u.replace(/^.{8}/, 'eeeeeeee')));
+  assert.equal(fb.openCount(), 3);
+  assert.equal(fb.s.skipped.max_open, 1);
+  assert.equal(fb.s.skipped.first_72h_loss_too_small, 1);
+});
+
+test('closes with the trader (part-closes follow), books the result, drops a trader at -$200', () => {
+  const { fb, setQ } = book();
+  const ev = openEv(U1, A1); fb.onIntent(ev);                     // flipped sell at 4000.0
+  setQ('XAUUSD', 4001.0, 4001.3);
+  fb.onIntent({ k: 'partial', id: ev.id, f: 0.5, p: 4001.0 });     // half bought back at 4001.3: -1.3 x 0.15 x 100 = -19.5
+  assert.equal(fb.openCount(), 1);
+  setQ('XAUUSD', 4002.0, 4002.3);
+  fb.onIntent({ k: 'close', id: ev.id, p: 4002.0, r: 'manual' });  // rest at 4002.3: -2.3 x 0.15 x 100 = -34.5
+  assert.equal(fb.openCount(), 0);
+  assert.equal(fb.s.cum, -54); assert.equal(fb.s.perTrader[U1], -54);
+  const lines = fs.readFileSync(fb.logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 1); assert.equal(lines[0].paper_usd, -54); assert.equal(lines[0].trader, U1.slice(0, 8));
+  // a big loss drops the trader
+  const ev2 = openEv(U1, A1); fb.onIntent(ev2);
+  setQ('XAUUSD', 4003.0, 4003.2);
+  fb.onIntent({ k: 'close', id: ev2.id, p: 4003.0, r: 'tp' });   // sold at 4002.0, bought at 4003.2: -36
+  setQ('XAUUSD', 4004.9, 4005.0);                                  // not this one; next trade gets stopped
+  const ev3 = openEv(U1, A1); fb.onIntent(ev3);                    // sold at 4004.9, stop 4008.23
+  setQ('XAUUSD', 4008.3, 4008.6);                                  // bought back at 4008.6: -111, total -201
+  fb.tick();
+  assert.equal(fb.openCount(), 0); assert.equal(fb.stats.stopped, 1);
+  assert.ok(fb.s.dropped.includes(U1), 'trader dropped after losing $200 flipped');
+  fb.onIntent(openEv(U1, A1));
+  assert.equal(fb.s.skipped.trader_dropped, 1);
+});
+
+test('daily stop blocks new trades after a $400 losing day; the result survives a restart', () => {
+  const { fb, dir, clock } = book();
+  fb.s.days[new Date(T0).toISOString().slice(0, 10)] = -401;
+  fb.onIntent(openEv(U2, A2));
+  assert.equal(fb.s.skipped.daily_stop, 1);
+  fb.s.days = {}; fb.onIntent(openEv(U2, A2)); fb.save();
+  const again = new FlipBook({ quotes: fb.quotes, rpc: async () => ({}), stateDir: dir, envPath: path.join(dir, 'none.env'), now: () => clock.t });
+  again.load();
+  assert.equal(again.openCount(), 1);
+});
+
+test('a trade that left the position watcher while its account is watched is closed', () => {
+  const { fb, clock } = book();
+  const risk = { lastFull: clock.t, trades: new Map(), accounts: new Map([[A1, {}]]) };
+  fb.risk = risk;
+  const ev = openEv(U1, A1); fb.onIntent(ev);
+  clock.t += 16_000; risk.lastFull = clock.t; fb.quotes.get('XAUUSD').at = clock.t;
+  fb.syncFromRisk(); assert.equal(fb.openCount(), 1);
+  clock.t += 16_000; risk.lastFull = clock.t; fb.quotes.get('XAUUSD').at = clock.t;
+  fb.syncFromRisk(); assert.equal(fb.openCount(), 0);
+});
+
+test('demo account: demo server only, and an account IPFX already uses is refused', async () => {
+  const urls = [];
+  const fetchImpl = async (url, init) => {
+    urls.push(url);
+    const ok = (d) => ({ ok: true, status: 200, text: async () => JSON.stringify(d) });
+    if (url.endsWith('/auth/jwt/token')) return ok({ d: { accessToken: 'a', refreshToken: 'r' } });
+    if (url.endsWith('/auth/jwt/all-accounts')) return ok({ d: { accounts: [{ id: '900001', accNum: '1', accountBalance: '50000' }] } });
+    return ok({ d: {} });
+  };
+  const login = { email: 'e', password: 'p', server: 's' };
+  await assert.rejects(new TlDemo({ login, fetchImpl }).ready(new Set()), /FLIP_TL_ACCOUNT_ID is not set/);
+  const d = new TlDemo({ login: { ...login, accountId: '900001' }, fetchImpl });
+  await assert.rejects(d.ready(new Set(['900001'])), /already used by IPFX/);
+  await assert.rejects(new TlDemo({ login: { ...login, accountId: '900001', block: ['900001'] }, fetchImpl }).ready(new Set()), /already used by IPFX/);
+  await assert.rejects(new TlDemo({ login: { ...login, server: 'E8X', accountId: '900001' }, fetchImpl }).ready(new Set()), /looks like an E8/);
+  assert.equal(d.ok, false);
+  assert.ok(urls.every((u) => u.startsWith('https://demo.tradelocker.com/backend-api/')));
+});
+
+test('demo account: places the flipped order with its stop and records the fill', async () => {
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    const ok = (d) => ({ ok: true, status: 200, text: async () => JSON.stringify(d) });
+    if (url.endsWith('/auth/jwt/token')) return ok({ d: { accessToken: 'a', refreshToken: 'r' } });
+    if (url.endsWith('/auth/jwt/all-accounts')) return ok({ d: { accounts: [{ id: '700', accNum: '2', accountBalance: '10000' }] } });
+    if (url.endsWith('/instruments')) return ok({ d: { instruments: [{ name: 'XAUUSD', tradableInstrumentId: 55, routes: [{ id: 9, type: 'INFO' }, { id: 7, type: 'TRADE' }] }] } });
+    if (url.endsWith('/trade/config')) return ok({ d: { ordersHistoryConfig: { columns: [{ id: 'id' }, { id: 'status' }, { id: 'avgPrice' }, { id: 'positionId' }, { id: 'isOpen' }, { id: 'strategyId' }] } } });
+    if (url.endsWith('/orders') && init.method === 'POST') { sent.push(JSON.parse(init.body)); return ok({ d: { orderId: '123' } }); }
+    if (url.endsWith('/ordersHistory')) return ok({ d: { ordersHistory: [['123', 'Filled', 3999.9, '456', 'true', 'x']] } });
+    return ok({ d: {} });
+  };
+  const d = new TlDemo({ login: { email: 'e', password: 'p', server: 's', accountId: '700' }, fetchImpl });
+  await d.ready(new Set());
+  const fill = await d.open({ id: tid(), s: 'XAUUSD', side: 'sell', lots: 0.3, stop: 4003.33 });
+  assert.equal(sent[0].side, 'sell'); assert.equal(sent[0].qty, 0.3); assert.equal(sent[0].routeId, 7); assert.equal(sent[0].stopLoss, 4003.33);
+  assert.equal(fill.positionId, '456'); assert.equal(fill.px, 3999.9);
+});

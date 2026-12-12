@@ -63,7 +63,7 @@ test('the pump starts even when the database is slow: start-up reads give up aft
   const a = engine.indexOf('async function runQuotePump'), b = engine.indexOf('while (Date.now() < until)', a);
   const startup = engine.slice(a, b);
   assert.doesNotMatch(startup, /await db\.from\(/, 'no plain database read before the first price');
-  assert.equal((startup.match(/await quickRead/g) || []).length, 4, 'config, cTrader reservations, TradeLocker reservations, seed');
+  assert.equal((startup.match(/await quickRead/g) || []).length, 5, 'hub price feed hold, config, cTrader reservations, TradeLocker reservations, seed');
   assert.match(engine, /const cfg = fresh \?\? lastFeedCfg;/);
   assert.match(engine, /TradeLockerFeed\.start\(db, feedMode, feedConn, runId, until\)\.then\(\(f\) => \{ tl = f; \}\)/);
   assert.doesNotMatch(engine, /tl = await TradeLockerFeed\.start/);
