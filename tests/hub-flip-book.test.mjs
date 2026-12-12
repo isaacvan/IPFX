@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd, exitType } from '../hub/flip-book.mjs';
+import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd, exitType, feeFor } from '../hub/flip-book.mjs';
 
 const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222';
 const A1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', A2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', AV1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -87,9 +87,9 @@ test('closes with the trader (part-closes follow), books the result, drops a tra
   setQ('XAUUSD', 4002.0, 4002.3);
   fb.onIntent({ k: 'close', id: ev.id, p: 4002.0, r: 'manual' });  // rest at 4002.3: -2.3 x 0.15 x 100 = -34.5
   assert.equal(fb.openCount(), 0);
-  assert.equal(fb.s.cum, -54); assert.equal(fb.s.perTrader[U1], -54);
+  assert.equal(fb.s.cum, -55.8); assert.equal(fb.s.perTrader[U1], -55.8);       // -54 plus E8 commission 0.3 lot x $6
   const lines = fs.readFileSync(fb.logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.equal(lines.length, 1); assert.equal(lines[0].paper_usd, -54); assert.equal(lines[0].trader, U1.slice(0, 8));
+  assert.equal(lines.length, 1); assert.equal(lines[0].paper_usd, -54); assert.equal(lines[0].fee, -1.8); assert.equal(lines[0].trader, U1.slice(0, 8));
   // a big loss drops the trader
   const ev2 = openEv(U1, A1); fb.onIntent(ev2);
   setQ('XAUUSD', 4003.0, 4003.2);
@@ -192,4 +192,12 @@ test('trade history: closed flips like a broker history (average exit after a pa
   assert.equal(fb.trades('7d').closed.length, 0); assert.equal(fb.trades('all').closed.length, 1);
   assert.equal(fb.trades('bogus').range, '7d');
   assert.equal(exitType('flip_stop'), 'Stop loss'); assert.equal(exitType('stop_loss_rule'), 'Trader closed (stop loss rule)');
+});
+
+test('E8 commission per lot by instrument type; one server rate overrides it', () => {
+  const c = configFrom({});
+  assert.equal(feeFor(c, 'XAUUSD', 0.1), -0.6); assert.equal(feeFor(c, 'XAUUSD', 0.2), -1.2);   // as in the E8 trade history
+  assert.equal(feeFor(c, 'EURUSD', 0.3), -1.8); assert.equal(feeFor(c, 'SPXUSD', 0.3), 0); assert.equal(feeFor(c, 'BTCUSD', 0.3), 0);
+  assert.equal(feeFor(configFrom({ FLIP_FEE_PER_LOT: '0' }), 'XAUUSD', 0.3), 0);
+  assert.equal(feeFor(configFrom({ FLIP_FEE_PER_LOT: '7' }), 'SPXUSD', 1), -7);
 });

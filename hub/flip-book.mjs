@@ -23,10 +23,16 @@ import { join } from 'node:path';
 import { INSTRUMENTS } from './price-feed.mjs';
 
 export const DEFAULTS = { mode: 'paper', lots: 0.3, lossOver: 100, hours: 72, maxOpen: 3, perTrader: 1, dropAfter: 200, dailyStop: 400,
-  maxLossPerTrade: 100, feePerLot: 0, ladder: [1500, 2000, 2500] };
+  maxLossPerTrade: 100, feePerLot: null, ladder: [1500, 2000, 2500] };
 const ENV_KEYS = { FLIP_MODE: 'mode', FLIP_LOTS: 'lots', FLIP_LOSS_OVER: 'lossOver', FLIP_HOURS: 'hours', FLIP_MAX_OPEN: 'maxOpen',
   FLIP_PER_TRADER: 'perTrader', FLIP_DROP_AFTER: 'dropAfter', FLIP_DAILY_STOP: 'dailyStop', FLIP_MAX_LOSS_PER_TRADE: 'maxLossPerTrade',
-  FLIP_FEE_PER_LOT: 'feePerLot' };   // commission per lot, round turn (the HeroFX demo is zero commission)
+  FLIP_FEE_PER_LOT: 'feePerLot' };   // one commission per lot for every instrument; unset = the E8 table below
+// E8 commission per lot, round turn, by instrument type (matches E8 trade history: XAUUSD 0.10 lot = $0.60).
+export const E8_FEES = { forex: 6, metal: 6, index: 0, crypto: 0 };
+export const feeFor = (cfg, symbol, lots) => {
+  const rate = cfg.feePerLot != null ? cfg.feePerLot : E8_FEES[INSTRUMENTS[symbol]?.[1]] ?? 6;
+  return round(-rate * lots) || 0;
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TL_BASE = 'https://demo.tradelocker.com/backend-api';
 // IPFX symbol -> TradeLocker name (same table as supabase/functions/_shared/tradelocker-feed.ts)
@@ -190,13 +196,13 @@ export class FlipBook {
     if (this.demo && p.demo?.positionId && !p.demo.closed) this.demoClose(p, p.remaining - part < 1e-9 ? 0 : round(p.lots * part, 2));
     p.remaining -= part;
     if (p.remaining > 1e-9) { this.dirty = true; return; }
-    const res = round(p.realised), day = dayOf(this.now());
+    p.fee = feeFor(this.cfg, p.s, p.lots);
+    const res = round(p.realised + p.fee), day = dayOf(this.now());          // the book counts results after commission
     this.s.cum = round(this.s.cum + res); this.s.peak = Math.max(this.s.peak, this.s.cum);
     this.s.days[day] = round((this.s.days[day] || 0) + res);
     this.s.perTrader[p.u] = round((this.s.perTrader[p.u] || 0) + res);
     if (this.s.perTrader[p.u] <= -this.cfg.dropAfter && !this.s.dropped.includes(p.u)) { this.s.dropped.push(p.u); this.log('flip trader dropped', short(p.u)); }
-    p.close = p.exitQty > 0 ? round(p.exitSum / p.exitQty, p.digits ?? 5) : px; p.closedAt = this.now(); p.reason = reason; p.result = res;
-    p.fee = round(-(this.cfg.feePerLot || 0) * p.lots);
+    p.close = p.exitQty > 0 ? round(p.exitSum / p.exitQty, p.digits ?? 5) : px; p.closedAt = this.now(); p.reason = reason; p.result = round(p.realised);
     delete this.s.positions[p.id];
     if (!(p.demoSending || p.demo?.positionId) || p.demo?.closed) this.record(p);
     else this.s.awaitingDemo = { ...(this.s.awaitingDemo || {}), [p.id]: p };
