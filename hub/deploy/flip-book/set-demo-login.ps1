@@ -7,6 +7,9 @@ $key = Join-Path $HOME '.ssh\ipfx_hub'
 $email = Read-Host 'TradeLocker email'
 $sec = Read-Host 'TradeLocker password' -AsSecureString
 $server = Read-Host 'Server of the TradeLocker Demo account (as shown on the TradeLocker sign-in screen)'
+$server = $server.Trim()
+if (-not $server) { throw 'The server name is needed. Find it in the Server box on the TradeLocker sign-in screen, then run this again.' }
+if ($server -match 'e8') { throw 'That looks like the E8 server. Use the server of the TradeLocker Demo account.' }
 $acct = Read-Host 'TradeLocker Demo account number (the long one, NOT the E8 one)'
 if ($acct -match '^\s*#?\s*(\d+)\s*$') { $acct = $Matches[1] } else { throw 'The account number should be digits only.' }
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
