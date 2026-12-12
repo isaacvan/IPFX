@@ -10,8 +10,8 @@ $server = Read-Host 'Server of the TradeLocker Demo account (as shown on the Tra
 $server = $server.Trim()
 if (-not $server) { throw 'The server name is needed. Find it in the Server box on the TradeLocker sign-in screen, then run this again.' }
 if ($server -match 'e8') { throw 'That looks like the E8 server. Use the server of the TradeLocker Demo account.' }
-$acct = Read-Host 'TradeLocker Demo account number (the long one, NOT the E8 one)'
-if ($acct -match '^\s*#?\s*(\d+)\s*$') { $acct = $Matches[1] } else { throw 'The account number should be digits only.' }
+$acct = Read-Host 'Demo account number (digits; a D# in front is fine). Never the E8 or the price feed account'
+if ($acct -match '^\s*(?:[A-Za-z]{0,2}\s*#)?\s*(\d+)\s*$') { $acct = $Matches[1] } else { throw 'The account number should be digits only.' }
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
 try { $pw = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 "FLIP_TL_EMAIL=$email`nFLIP_TL_PASSWORD=$pw`nFLIP_TL_SERVER=$server`nFLIP_TL_ACCOUNT_ID=$acct`n" | ssh -i $key ubuntu@130.162.185.68 'sudo /usr/local/bin/ipfx-flip-set'
