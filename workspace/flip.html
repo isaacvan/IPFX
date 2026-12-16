@@ -39,7 +39,7 @@
       <div class="tablewrap fl"><div class="scroll"><table><thead><tr>
         <th>Instrument</th><th>Entry time (UK)</th><th>Type</th><th>Side</th><th class="r">Amount</th><th class="r">Entry price</th><th class="r">SL price</th><th class="r">TP price</th><th>Exit time (UK)</th><th class="r">Exit price</th><th class="r">Fee</th><th class="r">Swap</th><th class="r">P&amp;L</th><th class="r">Net P&amp;L</th><th>Trader</th>
       </tr></thead><tbody id="flClosed"><tr><td colspan="15" class="muted">Loading…</td></tr></tbody></table></div></div>
-      <p class="foot" id="flFoot">Each flipped trade has its own stop: the trader's take-profit or a $100 loss, whichever is nearer. It closes when the trader closes. Fee is E8's commission per lot, round turn ($6 a lot on forex and metals, $0 on indices and crypto), and the results above count it. Prices are the live HeroFX bid and ask; swap and slippage are not modelled.</p>
+      <p class="foot" id="flFoot">Each flipped trade mirrors the trader: its stop is the trader's take-profit and its take-profit is the trader's stop, and both follow the trader's changes. The size is set so the stop loses $100 (at most 1 lot); a trader with no take-profit gets 0.3 lots and a $300 safety stop. It also closes when the trader closes. Results since 16 Dec; the first version (12-15 Dec, fixed 0.3 lots with a $100 stop) is kept on the server. Fee is E8's commission per lot, round turn ($6 a lot on forex and metals, $0 on indices and crypto), and the results above count it. Prices are the live HeroFX bid and ask; swap and slippage are not modelled.</p>
     </main>
   </div>
 </div>
@@ -65,13 +65,15 @@
       ${stat('Today (UTC)', money(b.today), 'daily stop at ' + money(-r.dailyStop), tone(b.today))}
       ${stat('Open P&L', money(d.summary.openPnl), d.open.length + ' of ' + r.maxOpen + ' open', tone(d.summary.openPnl))}
       ${stat('Fall from best', money(b.fallFromBest), 'best point ' + money(b.bestPoint), tone(b.fallFromBest))}
-      ${stat('Next trade size', b.nextLots ? b.nextLots + ' lots' : 'Stopped', 'normal size ' + r.lots + ' lots')}
+      ${r.style === 'mirror'
+        ? stat('Risk per trade', b.nextRisk ? money(b.nextRisk) : 'Stopped', 'size set so the stop loses this')
+        : stat('Next trade size', b.nextLots ? b.nextLots + ' lots' : 'Stopped', 'normal size ' + r.lots + ' lots')}
       ${stat('Traders being flipped', String(b.eligible), b.dropped + ' dropped at ' + money(-r.dropAfter))}
     </div>`;
     $('flOpenPnl').textContent = money(d.summary.openPnl); $('flOpenPnl').className = tone(d.summary.openPnl);
     $('flOpen').innerHTML = d.open.length ? d.open.map((t) => `<tr>
       <td class="sym">${esc(t.symbol)}</td><td>${when(t.openedAt)}</td><td class="${t.side}">${t.side.toUpperCase()}</td><td class="r">${t.lots.toFixed(2)}</td>
-      <td class="r">${px(t.open, t.digits)}</td><td class="r">${px(t.stop, t.digits)}</td><td class="r">—</td>
+      <td class="r">${px(t.open, t.digits)}</td><td class="r">${px(t.stop, t.digits)}</td><td class="r">${t.tp != null ? px(t.tp, t.digits) : '—'}</td>
       <td class="r">${px(t.mark, t.digits)}${t.priceAgeS > 15 ? ' <span class="warn" title="Price is ' + t.priceAgeS + ' s old">•</span>' : ''}</td>
       <td class="r ${tone(t.pnl)}">${money(t.pnl)}</td><td class="id" title="Trade ${esc(t.id)}">${esc(t.trader)}</td></tr>`).join('')
       : `<tr><td colspan="10" class="muted">No open trades.${d.mode === 'off' ? ' The test is switched off.' : ''}</td></tr>`;
@@ -80,7 +82,7 @@
     $('flAmt').textContent = s.amount.toFixed(2);
     $('flClosed').innerHTML = d.closed.length ? d.closed.map((t) => `<tr>
       <td class="sym">${esc(t.symbol)}</td><td>${when(t.openedAt)}</td><td>${esc(t.exitType)}</td><td class="${t.side}">${t.side.toUpperCase()}</td><td class="r">${Number(t.lots).toFixed(2)}</td>
-      <td class="r">${px(t.open, t.digits)}</td><td class="r">${px(t.stop, t.digits)}</td><td class="r">—</td><td>${when(t.closedAt)}</td><td class="r">${px(t.close, t.digits)}</td>
+      <td class="r">${px(t.open, t.digits)}</td><td class="r">${px(t.stop, t.digits)}</td><td class="r">${t.tp != null ? px(t.tp, t.digits) : '—'}</td><td>${when(t.closedAt)}</td><td class="r">${px(t.close, t.digits)}</td>
       <td class="r">${money(t.fee)}</td><td class="r">${money(t.swap)}</td><td class="r ${tone(t.pnl)}">${money(t.pnl)}</td><td class="r ${tone(t.net)}">${money(t.net)}</td>
       <td class="id" title="Trade ${esc(t.id)}">${esc(t.trader)}</td></tr>`).join('')
       : `<tr><td colspan="15" class="muted">No closed trades in this period yet.</td></tr>`;

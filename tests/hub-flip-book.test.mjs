@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd, exitType, feeFor } from '../hub/flip-book.mjs';
+import { FlipBook, TlDemo, DEFAULTS, configFrom, parseEnv, sizeFor, stopFor, pnlUsd, exitType, feeFor, mirrorPlan, mirrorMove } from '../hub/flip-book.mjs';
 
 const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222';
 const A1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', A2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', AV1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -11,11 +11,12 @@ let n = 0;
 const tid = () => `dddddddd-dddd-4ddd-8ddd-${String(++n).padStart(12, '0')}`;
 const T0 = Date.UTC(2026, 11, 14, 10, 0, 0);
 
-function book({ traders, now } = {}) {
+function book({ traders, now, style = 'fixed' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flip-'));
   const clock = { t: now ?? T0 };
   const quotes = new Map([['XAUUSD', { b: 4000.0, a: 4000.3, at: clock.t }], ['EURUSD', { b: 1.1, a: 1.10002, at: clock.t }]]);
   const fb = new FlipBook({ quotes, rpc: async () => ({}), stateDir: dir, envPath: path.join(dir, 'none.env'), now: () => clock.t });
+  fb.cfg = { ...DEFAULTS, style };              // the first tests cover the 12-15 Dec 'fixed' rules; mirror tests ask for it
   fb.traders = new Map(Object.entries(traders ?? {
     [U1]: { f: T0 - 5 * 86400_000, e: -250, a: new Set([A1]) },
     [U2]: { f: T0 - 5 * 86400_000, e: -150, a: new Set([A2]) },
@@ -27,6 +28,8 @@ const openEv = (u, a, extra = {}) => ({ k: 'open', id: tid(), u, a, s: 'XAUUSD',
 
 test('rules default to the agreed setup and read overrides from the env file', () => {
   assert.equal(DEFAULTS.lots, 0.3); assert.equal(DEFAULTS.lossOver, 100); assert.equal(DEFAULTS.hours, 72);
+  assert.equal(DEFAULTS.style, 'mirror'); assert.equal(DEFAULTS.maxLots, 1); assert.equal(DEFAULTS.safetyStop, 300);
+  assert.equal(configFrom({ FLIP_STYLE: 'fixed' }).style, 'fixed'); assert.equal(configFrom({ FLIP_STYLE: 'x' }).style, 'mirror');
   assert.equal(DEFAULTS.maxOpen, 3); assert.equal(DEFAULTS.perTrader, 1); assert.equal(DEFAULTS.dropAfter, 200); assert.equal(DEFAULTS.dailyStop, 400);
   const c = configFrom(parseEnv('FLIP_LOTS=0.15\nFLIP_MAX_OPEN="2"\n# comment\nFLIP_MODE=off\nFLIP_TL_PASSWORD=x=y'));
   assert.equal(c.lots, 0.15); assert.equal(c.maxOpen, 2); assert.equal(c.mode, 'off');
@@ -200,4 +203,42 @@ test('E8 commission per lot by instrument type; one server rate overrides it', (
   assert.equal(feeFor(c, 'EURUSD', 0.3), -1.8); assert.equal(feeFor(c, 'SPXUSD', 0.3), 0); assert.equal(feeFor(c, 'BTCUSD', 0.3), 0);
   assert.equal(feeFor(configFrom({ FLIP_FEE_PER_LOT: '0' }), 'XAUUSD', 0.3), 0);
   assert.equal(feeFor(configFrom({ FLIP_FEE_PER_LOT: '7' }), 'SPXUSD', 1), -7);
+});
+
+test('mirror plan: stop at the trader take-profit sized to lose $100, target at the trader stop, safety stop without a take-profit', () => {
+  const base = { side: 'sell', open: 4000, scale: 100, risk: 100, lots: 0.3, maxLots: 1, safety: 300, digits: 2 };   // trader bought gold
+  assert.deepEqual(mirrorPlan({ ...base, traderTp: 4010, traderSl: 3990 }), { lots: 0.1, stop: 4010, target: 3990 });
+  assert.deepEqual(mirrorPlan({ ...base, traderTp: 4001, traderSl: 3995 }), { lots: 1, stop: 4001, target: 3995 });
+  assert.deepEqual(mirrorPlan({ ...base, traderTp: 4000.5, traderSl: null }), { lots: 1, stop: 4000.5, target: null });   // capped at 1 lot
+  assert.deepEqual(mirrorPlan({ ...base, traderTp: null, traderSl: 3990 }), { lots: 0.3, stop: 4010, target: 3990 });      // $300 safety at 0.3 lots
+  assert.deepEqual(mirrorPlan({ ...base, traderTp: 4500, traderSl: null }), { lots: 0.01, stop: 4300, target: null });     // far take-profit: safety stop
+  assert.equal(mirrorPlan({ ...base, traderTp: 3999, traderSl: 4005 }).target, null);                                     // levels on the wrong side ignored
+  assert.equal(mirrorPlan({ ...base, traderTp: 3999 }).stop, 4010);
+  const buy = mirrorPlan({ ...base, side: 'buy', traderTp: 3992, traderSl: 4012 });                                        // trader sold
+  assert.deepEqual(buy, { lots: 0.12, stop: 3992, target: 4012 });
+  const moved = mirrorMove({ side: 'sell', open: 4000, lots: 0.1, scale: 100, digits: 2 }, { traderTp: 4050, traderSl: 3985, safety: 300 });
+  assert.deepEqual(moved, { stop: 4030, target: 3985 });                                                                    // never past $300
+});
+
+test('mirror book: sized flip, closes at the trader stop level, follows changes, halves risk on the ladder', () => {
+  const { fb, setQ } = book({ style: 'mirror' });
+  const ev = openEv(U1, A1, { tp: 4010.0, sl: 3990.0 });            // flip sells 0.1 at 4000.0, stop 4010, target 3990
+  fb.onIntent(ev);
+  const p = fb.s.positions[ev.id];
+  assert.deepEqual([p.side, p.lots, p.open, p.stop, p.target], ['sell', 0.1, 4000, 4010, 3990]);
+  setQ('XAUUSD', 4004.0, 4004.3); fb.tick();                       // past the old $100 stop: still open
+  assert.equal(fb.openCount(), 1);
+  fb.onIntent({ k: 'modify', id: ev.id, s: 'XAUUSD', sl: 3995.0, tp: 4008.0 });
+  assert.deepEqual([p.stop, p.target], [4008, 3995]);
+  setQ('XAUUSD', 3994.7, 3995.0); fb.tick();                       // the trader's stop level: the flip takes profit at the ask 3995.0
+  assert.equal(fb.openCount(), 0); assert.equal(fb.stats.targets, 1);
+  const row = JSON.parse(fs.readFileSync(fb.logPath, 'utf8').trim());
+  assert.equal(row.paper_usd, 50); assert.equal(row.fee, -0.6); assert.equal(row.tp, 3995); assert.equal(row.style, 'mirror');
+  assert.equal(fb.trades('all').closed[0].exitType, 'Take profit'); assert.equal(fb.trades('all').closed[0].tp, 3995);
+  const e2 = openEv(U2, A2, { tp: 4010.0, sl: 3990.0 }); fb.s.cum = -1600; fb.s.peak = 0;
+  setQ('XAUUSD', 4000.0, 4000.3); fb.onIntent(e2);
+  assert.equal(fb.s.positions[e2.id].lots, 0.05);                  // 1,500 below the best point: $50 risk
+  assert.equal(fb.trades('all').book.nextRisk, 50);
+  const e3 = openEv(U1, A1); fb.onIntent(e3);                       // no take-profit: 0.15 lots, $150 safety stop
+  assert.deepEqual([fb.s.positions[e3.id].lots, fb.s.positions[e3.id].stop, fb.s.positions[e3.id].target], [0.15, 4010, null]);
 });

@@ -5,9 +5,12 @@
 // Rules (the best setup from the 4-11 Dec replay, with the safety limits):
 //   * v3 traders only, and only once their first 72 hours of trading are over;
 //   * only traders whose closed result in those first 72 hours was a loss of more than $100;
-//   * every new trade of theirs is taken the opposite way at a fixed 0.3 lots;
+//   * every new trade of theirs is taken the opposite way, as a mirror (owner's choice 16 Dec 2026, style 'mirror'):
+//       - our stop is the trader's take-profit and our target is the trader's stop, and they follow the trader's changes;
+//       - the size is set so reaching that stop loses $100 (at most 1 lot);
+//       - a trader with no take-profit: 0.3 lots and a $300 safety stop;
+//     the first version (style 'fixed', 12-15 Dec): 0.3 lots and the nearer of the trader's take-profit or a $100 loss;
 //   * at most 3 flipped trades open at once, and one per trader;
-//   * each flipped trade has its own stop: the trader's take-profit, or a $100 loss, whichever is nearer;
 //   * a trader is dropped once flipping them has lost $200 in total;
 //   * no new trades on a day the book has lost $400; size halves 1,500 below the best point, quarters at 2,000, stops at 2,500.
 // The flipped trade closes when the trader closes (part-closes follow), or at its own stop.
@@ -22,11 +25,11 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import { INSTRUMENTS } from './price-feed.mjs';
 
-export const DEFAULTS = { mode: 'paper', lots: 0.3, lossOver: 100, hours: 72, maxOpen: 3, perTrader: 1, dropAfter: 200, dailyStop: 400,
-  maxLossPerTrade: 100, feePerLot: null, ladder: [1500, 2000, 2500] };
+export const DEFAULTS = { mode: 'paper', style: 'mirror', lots: 0.3, maxLots: 1, lossOver: 100, hours: 72, maxOpen: 3, perTrader: 1, dropAfter: 200,
+  dailyStop: 400, maxLossPerTrade: 100, safetyStop: 300, feePerLot: null, ladder: [1500, 2000, 2500] };
 const ENV_KEYS = { FLIP_MODE: 'mode', FLIP_LOTS: 'lots', FLIP_LOSS_OVER: 'lossOver', FLIP_HOURS: 'hours', FLIP_MAX_OPEN: 'maxOpen',
   FLIP_PER_TRADER: 'perTrader', FLIP_DROP_AFTER: 'dropAfter', FLIP_DAILY_STOP: 'dailyStop', FLIP_MAX_LOSS_PER_TRADE: 'maxLossPerTrade',
-  FLIP_FEE_PER_LOT: 'feePerLot' };   // one commission per lot for every instrument; unset = the E8 table below
+  FLIP_FEE_PER_LOT: 'feePerLot', FLIP_STYLE: 'style', FLIP_MAX_LOTS: 'maxLots', FLIP_SAFETY_STOP: 'safetyStop' };   // one commission per lot for every instrument; unset = the E8 table below
 // E8 commission per lot, round turn, by instrument type (matches E8 trade history: XAUUSD 0.10 lot = $0.60).
 export const E8_FEES = { forex: 6, metal: 6, index: 0, crypto: 0 };
 export const feeFor = (cfg, symbol, lots) => {
@@ -47,7 +50,7 @@ const dirOf = (side) => (side === 'buy' ? 1 : -1);
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const short = (u) => String(u).slice(0, 8);
 // How a flipped trade ended, in the words of a broker's trade history.
-const EXIT_TYPES = { flip_stop: 'Stop loss', trader_trade_gone: 'Trader closed', partial: 'Partial', close: 'Trader closed', manual: 'Trader closed',
+const EXIT_TYPES = { flip_stop: 'Stop loss', flip_target: 'Take profit', trader_trade_gone: 'Trader closed', partial: 'Partial', close: 'Trader closed', manual: 'Trader closed',
   sl: 'Trader stop loss', stop_loss: 'Trader stop loss', tp: 'Trader take profit', take_profit: 'Trader take profit' };
 export const exitType = (r) => EXIT_TYPES[r] || (r ? 'Trader closed (' + String(r).replace(/_/g, ' ').slice(0, 30) + ')' : 'Trader closed');
 const RANGES = { today: 0, '7d': 7, '30d': 30, all: null };
@@ -66,17 +69,21 @@ export function configFrom(envVars) {
   for (const [k, field] of Object.entries(ENV_KEYS)) {
     if (envVars[k] == null || envVars[k] === '') continue;
     if (field === 'mode') { c.mode = envVars[k] === 'off' ? 'off' : 'paper'; continue; }
+    if (field === 'style') { c.style = envVars[k] === 'fixed' ? 'fixed' : 'mirror'; continue; }
     const n = Number(envVars[k]); if (Number.isFinite(n) && n >= 0) c[field] = n;
   }
   c.lots = Math.min(5, Math.max(0.01, c.lots));          // a paper test never needs more than 5 lots
+  c.maxLots = Math.min(5, Math.max(0.01, c.maxLots));
   return c;
 }
 // Size after the drawdown ladder (measured from the book's best point). 0 = stopped.
-export function sizeFor(cfg, cum, peak) {
+export function ladderFactor(cfg, cum, peak) {
   const fall = peak - cum, [half, quarter, stop] = cfg.ladder;
-  if (fall >= stop) return 0;
-  const lots = fall >= quarter ? cfg.lots / 4 : fall >= half ? cfg.lots / 2 : cfg.lots;
-  return Math.max(0.01, Math.round(lots * 100) / 100);
+  return fall >= stop ? 0 : fall >= quarter ? 0.25 : fall >= half ? 0.5 : 1;
+}
+export function sizeFor(cfg, cum, peak) {
+  const f = ladderFactor(cfg, cum, peak);
+  return f === 0 ? 0 : Math.max(0.01, Math.round(cfg.lots * f * 100) / 100);
 }
 // The flipped trade's stop: the trader's take-profit (where the flip loses) or the $ cap, whichever is nearer the entry.
 export function stopFor({ side, open, lots, scale, cap, traderTp, digits = 5 }) {
@@ -85,6 +92,28 @@ export function stopFor({ side, open, lots, scale, cap, traderTp, digits = 5 }) 
   const tp = Number(traderTp);
   if (tp > 0) { const tpDist = -d * (tp - open); if (tpDist > 0 && tpDist < capDist) dist = tpDist; }
   return round(open - d * dist, digits);
+}
+// Mirror style: the flip's stop is the trader's take-profit and its target the trader's stop. Size so the stop loses `risk`
+// (at most maxLots); with no usable take-profit, `lots` and a safety stop of `safety` dollars. A take-profit that is further
+// than the safety stop at that size is never used as the stop.
+export function mirrorPlan({ side, open, scale, traderTp, traderSl, risk, lots, maxLots, safety, digits = 5 }) {
+  const d = dirOf(side), tp = Number(traderTp), sl = Number(traderSl);
+  const tpDist = tp > 0 ? -d * (tp - open) : 0;                   // how far the trader's take-profit is against the flip
+  let size = lots, stopDist = safety / (lots * scale);
+  if (tpDist > 0) {
+    size = Math.min(maxLots, Math.max(0.01, Math.floor((risk / (tpDist * scale)) * 100) / 100));
+    stopDist = Math.min(tpDist, safety / (size * scale));
+  }
+  const slDist = sl > 0 ? d * (sl - open) : 0;                    // the trader's stop, in the flip's favour
+  return { lots: round(size, 2), stop: round(open - d * stopDist, digits), target: slDist > 0 ? round(sl, digits) : null };
+}
+// The trader moved their stop or take-profit: the flip follows (the stop never further than the safety stop at its size).
+export function mirrorMove(p, { traderTp, traderSl, safety }) {
+  const d = dirOf(p.side), tp = Number(traderTp), sl = Number(traderSl), cap = safety / (p.lots * p.scale);
+  const tpDist = tp > 0 ? -d * (tp - p.open) : 0;
+  const stop = round(p.open - d * (tpDist > 0 ? Math.min(tpDist, cap) : cap), p.digits ?? 5);
+  const target = sl > 0 && d * (sl - p.open) > 0 ? round(sl, p.digits ?? 5) : null;
+  return { stop, target };
 }
 export const pnlUsd = (side, open, close, lots, scale) => dirOf(side) * (close - open) * lots * scale;
 
@@ -151,7 +180,7 @@ export class FlipBook {
     if ((Number(ev.te) || this.now()) < t.f + this.cfg.hours * 3600_000) return 'inside_first_72h';
     if (this.s.dropped.includes(ev.u)) return 'trader_dropped';
     if ((this.s.days[dayOf(this.now())] || 0) <= -this.cfg.dailyStop) return 'daily_stop';
-    if (sizeFor(this.cfg, this.s.cum, this.s.peak) === 0) return 'drawdown_stop';
+    if (ladderFactor(this.cfg, this.s.cum, this.s.peak) === 0) return 'drawdown_stop';
     if (this.openCount() >= this.cfg.maxOpen) return 'max_open';
     if (this.openCount(ev.u) >= this.cfg.perTrader) return 'one_per_trader';
     const q = this.quotes.get(ev.s);
@@ -164,6 +193,7 @@ export class FlipBook {
     try {
       if (ev.k === 'open') this.open(ev);
       else if (ev.k === 'close' || ev.k === 'partial') this.close(ev);
+      else if (ev.k === 'modify') this.modify(ev);
     } catch (e) { this.stats.lastError = String(e).slice(0, 160); this.log('flip error', String(e)); }
   }
   open(ev) {
@@ -173,13 +203,27 @@ export class FlipBook {
     const why = this.reason(ev, t);
     if (why) { if (why !== 'not_v3_loser') this.skip(why); return; }
     const q = this.quotes.get(ev.s), side = ev.sd === 'buy' ? 'sell' : 'buy';
-    const lots = sizeFor(this.cfg, this.s.cum, this.s.peak), scale = Number(ev.sc), digits = INSTRUMENTS[ev.s]?.[0] ?? 5;
-    const open = side === 'buy' ? q.a : q.b;
-    const p = { id: ev.id, u: ev.u, s: ev.s, side, lots, scale, digits, open, openedAt: this.now(), traderOpen: Number(ev.p), traderTp: Number(ev.tp) || null, exitSum: 0, exitQty: 0,
-      stop: stopFor({ side, open, lots, scale, cap: this.cfg.maxLossPerTrade, traderTp: ev.tp, digits }), remaining: 1, realised: 0, demo: null };
+    const scale = Number(ev.sc), digits = INSTRUMENTS[ev.s]?.[0] ?? 5, open = side === 'buy' ? q.a : q.b;
+    const f = ladderFactor(this.cfg, this.s.cum, this.s.peak);
+    let lots, stop, target = null;
+    if (this.cfg.style === 'fixed') {
+      lots = sizeFor(this.cfg, this.s.cum, this.s.peak);
+      stop = stopFor({ side, open, lots, scale, cap: this.cfg.maxLossPerTrade, traderTp: ev.tp, digits });
+    } else {
+      ({ lots, stop, target } = mirrorPlan({ side, open, scale, traderTp: ev.tp, traderSl: ev.sl, risk: this.cfg.maxLossPerTrade * f,
+        lots: Math.max(0.01, round(this.cfg.lots * f, 2)), maxLots: this.cfg.maxLots, safety: this.cfg.safetyStop * f, digits }));
+    }
+    const p = { id: ev.id, u: ev.u, s: ev.s, side, lots, scale, digits, open, openedAt: this.now(), traderOpen: Number(ev.p), traderTp: Number(ev.tp) || null,
+      traderSl: Number(ev.sl) || null, style: this.cfg.style, exitSum: 0, exitQty: 0, stop, target, safety: this.cfg.safetyStop * f, remaining: 1, realised: 0, demo: null };
     this.s.positions[ev.id] = p; this.s.trades++; this.stats.opened++; this.dirty = true;
-    this.log('flip open', short(ev.u), ev.s, side, lots, open, 'stop', p.stop);
+    this.log('flip open', short(ev.u), ev.s, side, lots, open, 'stop', p.stop, 'target', p.target);
     if (this.demo) this.demoOpen(p);
+  }
+  modify(ev) {
+    const p = this.s.positions[ev.id]; if (!p || p.style !== 'mirror') return;
+    p.traderTp = Number(ev.tp) || null; p.traderSl = Number(ev.sl) || null;
+    Object.assign(p, mirrorMove(p, { traderTp: ev.tp, traderSl: ev.sl, safety: p.safety ?? this.cfg.safetyStop }));
+    this.dirty = true;
   }
   close(ev) {
     const p = this.s.positions[ev.id]; if (!p) return;
@@ -212,7 +256,7 @@ export class FlipBook {
   record(p) {
     if (!this.logPath) return;
     const row = { id: p.id, trader: short(p.u), symbol: p.s, side: p.side, lots: p.lots, open: p.open, close: p.close, opened_at: new Date(p.openedAt).toISOString(),
-      closed_at: new Date(p.closedAt).toISOString(), reason: p.reason, stop: p.stop, paper_usd: p.result, fee: p.fee ?? 0, digits: p.digits ?? 5,
+      closed_at: new Date(p.closedAt).toISOString(), reason: p.reason, stop: p.stop, tp: p.target ?? null, style: p.style ?? 'fixed', paper_usd: p.result, fee: p.fee ?? 0, digits: p.digits ?? 5,
       demo: p.demo ? { open: p.demo.px ?? null, close: p.demo.closePx ?? null, usd: p.demo.usd ?? null, error: p.demo.error ?? null } : null };
     try { fs.appendFileSync(this.logPath, JSON.stringify(row) + '\n'); } catch (e) { this.log('flip log failed', String(e)); }
   }
@@ -220,8 +264,9 @@ export class FlipBook {
   tick() {
     for (const p of Object.values(this.s.positions)) {
       const q = this.quotes.get(p.s); if (!q || this.now() - (q.at || 0) > 15_000) continue;
-      const hit = p.side === 'buy' ? q.b <= p.stop : q.a >= p.stop;
-      if (hit) { this.stats.stopped++; this.settle(p, p.side === 'buy' ? q.b : q.a, 1, 'flip_stop'); }
+      const px = p.side === 'buy' ? q.b : q.a;
+      if (p.side === 'buy' ? px <= p.stop : px >= p.stop) { this.stats.stopped++; this.settle(p, px, 1, 'flip_stop'); }
+      else if (p.target && (p.side === 'buy' ? px >= p.target : px <= p.target)) { this.stats.targets = (this.stats.targets || 0) + 1; this.settle(p, px, 1, 'flip_target'); }
     }
   }
   // A close that never reached the hub (a restart): the trader's trade has left the position watcher while its account is still watched.
@@ -307,7 +352,7 @@ export class FlipBook {
     try { recent = fs.readFileSync(this.logPath, 'utf8').trim().split('\n').slice(-50).map((l) => JSON.parse(l)); } catch { /* none yet */ }
     const eligible = [...this.traders.entries()].filter(([u, t]) => t.e < -this.cfg.lossOver && !this.s.dropped.includes(u)).length;
     return { rules: this.cfg, startedAt: new Date(this.s.startedAt).toISOString(), result: this.s.cum, bestPoint: this.s.peak, fallFromBest: round(this.s.cum - this.s.peak),
-      trades: this.s.trades, days: this.s.days, open: Object.values(this.s.positions).map((p) => ({ trader: short(p.u), symbol: p.s, side: p.side, lots: p.lots, open: p.open, stop: p.stop, demo: p.demo?.px ?? null })),
+      trades: this.s.trades, days: this.s.days, open: Object.values(this.s.positions).map((p) => ({ trader: short(p.u), symbol: p.s, side: p.side, lots: p.lots, open: p.open, stop: p.stop, tp: p.target ?? null, demo: p.demo?.px ?? null })),
       eligibleTraders: eligible, dropped: this.s.dropped.map(short), perTrader: Object.fromEntries(Object.entries(this.s.perTrader).map(([u, v]) => [short(u), v])),
       skipped: this.s.skipped, demo: { configured: !!this.demo, connected: !!this.demo?.ok, balance: this.demo?.balance ?? null, startBalance: this.s.demo.startBalance,
         error: this.demo?.error ?? null }, recent };
@@ -324,14 +369,14 @@ export class FlipBook {
     const closed = rows.reverse().slice(0, 2000).map((r) => {
       const fee = Number(r.fee) || 0, pnl = Number(r.paper_usd) || 0;
       return { id: String(r.id).slice(0, 8), trader: r.trader, symbol: r.symbol, side: r.side, lots: r.lots, digits: r.digits ?? 5,
-        openedAt: r.opened_at, open: r.open, stop: r.stop, tp: null, closedAt: r.closed_at, close: r.close, exitType: exitType(r.reason),
+        openedAt: r.opened_at, open: r.open, stop: r.stop, tp: r.tp ?? null, closedAt: r.closed_at, close: r.close, exitType: exitType(r.reason),
         fee, swap: 0, pnl, net: round(pnl + fee), demoUsd: r.demo?.usd ?? null };
     });
     const open = Object.values(this.s.positions).map((p) => {
       const q = this.quotes.get(p.s), mark = q ? (p.side === 'buy' ? q.b : q.a) : null;
       const live = mark == null ? null : round(p.realised + pnlUsd(p.side, p.open, mark, p.lots * p.remaining, p.scale));
       return { id: p.id.slice(0, 8), trader: short(p.u), symbol: p.s, side: p.side, lots: round(p.lots * p.remaining, 2), digits: p.digits ?? 5,
-        openedAt: new Date(p.openedAt).toISOString(), open: p.open, stop: p.stop, tp: null, mark, priceAgeS: q ? Math.round((now - (q.at || 0)) / 1000) : null, pnl: live };
+        openedAt: new Date(p.openedAt).toISOString(), open: p.open, stop: p.stop, tp: p.target ?? null, mark, priceAgeS: q ? Math.round((now - (q.at || 0)) / 1000) : null, pnl: live };
     });
     const sum = (k) => round(closed.reduce((a, r) => a + (Number(r[k]) || 0), 0));
     return { at: new Date(now).toISOString(), range: Object.hasOwn(RANGES, range) ? range : '7d', mode: this.cfg.mode,
@@ -339,8 +384,8 @@ export class FlipBook {
         openPnl: round(open.reduce((a, r) => a + (r.pnl || 0), 0)) },
       book: { result: this.s.cum, bestPoint: this.s.peak, fallFromBest: round(this.s.cum - this.s.peak), trades: this.s.trades, startedAt: new Date(this.s.startedAt).toISOString(),
         eligible: [...this.traders.entries()].filter(([u, t]) => t.e < -this.cfg.lossOver && !this.s.dropped.includes(u)).length, dropped: this.s.dropped.length,
-        nextLots: sizeFor(this.cfg, this.s.cum, this.s.peak), today: this.s.days[dayOf(now)] || 0 },
-      rules: { lots: this.cfg.lots, maxOpen: this.cfg.maxOpen, lossOver: this.cfg.lossOver, hours: this.cfg.hours, dropAfter: this.cfg.dropAfter, dailyStop: this.cfg.dailyStop,
+        nextLots: sizeFor(this.cfg, this.s.cum, this.s.peak), nextRisk: round(this.cfg.maxLossPerTrade * ladderFactor(this.cfg, this.s.cum, this.s.peak)), today: this.s.days[dayOf(now)] || 0 },
+      rules: { style: this.cfg.style, maxLots: this.cfg.maxLots, safetyStop: this.cfg.safetyStop, lots: this.cfg.lots, maxOpen: this.cfg.maxOpen, lossOver: this.cfg.lossOver, hours: this.cfg.hours, dropAfter: this.cfg.dropAfter, dailyStop: this.cfg.dailyStop,
         maxLossPerTrade: this.cfg.maxLossPerTrade, feePerLot: this.cfg.feePerLot },
       open, closed };
   }
@@ -403,7 +448,8 @@ export class TlDemo {
   async open(p) {
     const i = this.inst.get(p.s); if (!i) throw new Error('symbol not on the demo account: ' + p.s);
     const body = { qty: p.lots, routeId: i.route, side: p.side, validity: 'IOC', type: 'market', price: 0, tradableInstrumentId: Number(i.id),
-      strategyId: 'ipfxflip_' + p.id.replace(/-/g, '').slice(0, 20), stopLoss: p.stop, stopLossType: 'absolute' };
+      strategyId: 'ipfxflip_' + p.id.replace(/-/g, '').slice(0, 20), stopLoss: p.stop, stopLossType: 'absolute',
+      ...(p.target ? { takeProfit: p.target, takeProfitType: 'absolute' } : {}) };
     const r = await this.req(`/trade/accounts/${this.acct.id}/orders`, { method: 'POST', body: JSON.stringify(body) });
     const orderId = String(r?.orderId ?? r?.id ?? '');
     const fill = await this.findFill((o) => (orderId && String(o.id) === orderId) || o.strategyId === body.strategyId);
