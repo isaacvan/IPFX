@@ -1305,6 +1305,10 @@ async function initDashboard(){
   // A redeemed code is the only source of a Traditional $100K entitlement.
   // An unrelated Infinity account must not hide a still-unissued code claim.
   if(unissuedClaims.length) renderClaims(unissuedClaims);
+  if(visibleEnrollments.some(a=>a.challenge_type==='infinity'&&a.status==='active')){
+    // Counted profit for active Infinity runs (the card must not show 100% before the stage is passed).
+    try{const{data}=await sb.rpc('my_infinity_progress');window.__infProg=Object.fromEntries((data||[]).map(r=>[r.account_id,r]));}catch(_){window.__infProg={};}
+  }
   if(visibleEnrollments.length) renderAccounts(visibleEnrollments);
   if(visibleApplications.length) renderApplications(visibleApplications);
   acLoaded=true;
@@ -1428,7 +1432,12 @@ function renderAccounts(list){
     const profit=bal-start;
     const funded=a.phase==='funded';
     const target=Number(a.profit_target_pct)>0?start*Number(a.profit_target_pct)/100:0;
-    const progress=target>0?Math.min(Math.max(profit/target,0),1):0;
+    const cp=a.challenge_type==='infinity'&&a.status==='active'?(window.__infProg||{})[a.id]:null;
+    const counted=cp&&cp.applies&&Number(cp.target)>0;
+    const shownTarget=counted?Number(cp.target):target, shownProfit=counted?Number(cp.counted_profit)||0:profit;
+    const daysOk=!counted||!(Number(cp.min_days)>0)||Number(cp.days)>=Number(cp.min_days);
+    let progress=shownTarget>0?Math.min(Math.max(shownProfit/shownTarget,0),1):0;
+    if(counted&&progress>=1&&!daysOk)progress=0.99;
     const pct=Math.round(progress*100);
     const dd=start*Number(a.max_drawdown_pct||0)/100;
     const peak=a.drawdown_mode&&a.drawdown_mode!=='static'?Math.max(Number(a.trailing_peak||start),a.drawdown_mode==='trailing_balance'?Number(a.balance||start):0):start;
@@ -1444,15 +1453,16 @@ function renderAccounts(list){
     else if(a.status==='breached') actions='<a class="cbtn p" href="start-challenge.html" style="text-decoration:none">Start a new challenge</a>';
     const ring=status==='failed'?'b':pct>=70?'g':'w';
     const dashoffset=Math.round(100.5*(1-progress));
-    const targetCell=target>0
-      ?`<div class="pw"><div class="ring"><svg viewBox="0 0 38 38" width="38" height="38"><circle class="rb" cx="19" cy="19" r="16"/><circle class="rf ${ring}" cx="19" cy="19" r="16" stroke-dasharray="100.5" stroke-dashoffset="${dashoffset}"/></svg><div class="rl">${pct}%</div></div><div><div class="sv ${profit>=0?'pos':'neg'}" style="font-size:.9rem">${signed(profit)}</div><div class="ss">/ ${usd(target)}</div></div></div>`
+    const daysLine=counted&&Number(cp.min_days)>0?`<div class="ss">${Math.max(0,Number(cp.days)||0)} of ${Number(cp.min_days)} winning days</div>`:'';
+    const targetCell=shownTarget>0
+      ?`<div class="pw"><div class="ring"><svg viewBox="0 0 38 38" width="38" height="38"><circle class="rb" cx="19" cy="19" r="16"/><circle class="rf ${ring}" cx="19" cy="19" r="16" stroke-dasharray="100.5" stroke-dashoffset="${dashoffset}"/></svg><div class="rl">${pct}%</div></div><div><div class="sv ${shownProfit>=0?'pos':'neg'}" style="font-size:.9rem">${signed(shownProfit)}</div><div class="ss">/ ${usd(shownTarget)}${counted?' counted':''}</div>${daysLine}</div></div>`
       :`<div class="sv">—</div><div class="ss">${funded?'Funded — no target':'No target'}</div>`;
     return `<div class="ac" data-type="${kind}" data-status="${status}">
       <div class="ac-head"><div><div class="ac-nr"><span class="ac-name">${esc(name)}</span>${badges[status]}<span class="ac-last">${reason?esc(reason):(status==='active'||status==='funded'?'Active account':'')}</span></div></div><div class="ac-id"><span>IPFX-${String(a.id).replace(/-/g,'').slice(0,8).toUpperCase()}</span><span style="color:var(--line)">·</span><span>IPFX Markets</span></div></div>
       <div class="ac-body">
         <div class="acs"><div class="sl">Balance</div><div class="sv ${profit>=0?'pos':'neg'}">${usd(bal)}</div><div class="ss">${signed(profit)} (${start?((profit/start)*100).toFixed(2):'0.00'}%)</div></div>
         <div class="acs"><div class="sl">Drawdown floor</div><div class="sv">${usd(floor)}</div><div class="ss">${Number(a.max_drawdown_pct||0)}% · ${a.drawdown_mode==='trailing_balance'?'trailing (closed balance)':a.drawdown_mode&&a.drawdown_mode!=='static'?'trailing':'static'}</div></div>
-        <div class="acs"><div class="sl">Profit Target</div>${targetCell}</div>
+        <div class="acs"><div class="sl">${counted?'Counted profit':'Profit Target'}</div>${targetCell}</div>
         <div class="acs"><div class="sl">Started</div><div class="sv" style="font-size:.9rem">${new Date(a.created_at).toLocaleDateString('en-GB')}</div><div class="ss">${esc(typeName[a.challenge_type]||'Challenge')}${a.stage?' · stage '+a.stage:''}</div></div>
         <div class="ac-acts">${actions}</div>
       </div>
