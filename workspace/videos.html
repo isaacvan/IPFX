@@ -25,6 +25,7 @@
 .pill.waiting{background:rgba(107,138,253,.18);color:#9db2ff}.pill.in_drafts,.pill.sending,.pill.approved{background:rgba(234,179,8,.16);color:#f5c84b}
 .pill.posted{background:rgba(34,197,94,.16);color:var(--green)}.pill.failed,.pill.rejected{background:rgba(239,68,68,.14);color:var(--red)}
 .err{font-size:12px;color:var(--red)}
+.card a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .btn.go{background:var(--green);border-color:var(--green);color:#04110a;font-weight:650}
 </style>
 <script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
@@ -54,6 +55,8 @@
   const TABS = { todo: ['waiting', 'failed', 'approved'], sent: ['sending', 'in_drafts'], posted: ['posted'], older: ['older'], rejected: ['rejected'] };
   const TAB_NAMES = { todo: 'To post', sent: 'In TikTok drafts', posted: 'Posted', older: 'Older batches', rejected: 'Rejected' };
   const OPEN = ['waiting', 'approved', 'failed', 'older'];
+  // iPhone and iPad save videos to Photos through the share menu (Save Video); other phones download the file straight away
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let data = null, tab = 'todo', busy = false, stopped = false, last = 0;
   const files = new Map();   // id -> File, fetched once so a second tap can open the share menu straight away
 
@@ -69,7 +72,7 @@
   function renderTikTok() {
     const t = data.tiktok;
     $('vdTikTok').innerHTML = !t.appReady
-      ? `<span><b>How to post:</b> open this page on your phone, tap <b>Post to TikTok</b> on a video, choose TikTok in the share menu, paste the caption (already copied) and post. Then tap <b>Mark posted</b>.</span>`
+      ? `<span><b>How to post:</b> open this page on your phone, tap <b>Post to TikTok</b> on a video, choose TikTok in the share menu, paste the caption (already copied) and post. Then tap <b>Mark posted</b>. <b>Save to phone</b> keeps a copy of the video (on iPhone, choose Save Video).</span>`
       : t.connected
         ? `<span>TikTok: <b>connected</b>${t.openId ? ' (' + esc(t.openId) + ')' : ''}</span><span>Drafts waiting to be posted: <b>${t.pendingDrafts} of ${t.maxPending}</b> in the last 24 hours</span>${t.refreshUntil ? `<span>Sign-in lasts until ${esc(when(t.refreshUntil))}</span>` : ''}<button class="btn sm" type="button" data-connect>Reconnect</button>`
         : `<span>TikTok: <b>not connected</b>. Approved videos wait here until you connect.</span><button class="btn sm go" type="button" data-connect>Connect TikTok</button>`;
@@ -96,6 +99,7 @@
           ${x.error ? `<div class="err">${esc(x.error)}</div>` : ''}
           <div class="row">
             ${OPEN.includes(x.status) && x.video ? `<button class="btn sm go" type="button" data-share>${files.has(x.id) ? 'Open share menu' : 'Post to TikTok'}</button>` : ''}
+            ${x.video ? (IOS ? `<button class="btn sm" type="button" data-save>Save to phone</button>` : `<a class="btn sm" href="${esc(x.video)}&dl=1" download>Save to phone</a>`) : ''}
             <button class="btn sm" type="button" data-copy>Copy caption</button>
             ${canEdit ? `<button class="btn sm" type="button" data-act="caption">Save caption</button>` : ''}
             ${[...OPEN, 'in_drafts'].includes(x.status) ? `<button class="btn sm" type="button" data-act="posted">Mark posted</button>` : ''}
@@ -124,6 +128,7 @@
     const ta = card.querySelector('textarea');
     if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(ta.value); T.status('Caption copied'); } catch { ta.select(); } return; }
     const sh = e.target.closest('[data-share]'); if (sh) { share(card, sh, ta); return; }
+    const sv = e.target.closest('[data-save]'); if (sv) { share(card, sv, ta, true); return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const action = b.dataset.act;
     if (action === 'approve' && !confirm('Send this video to your TikTok drafts?')) return;
@@ -139,7 +144,7 @@
   });
   // Post to TikTok: fetch the video once (with progress), then hand it to the phone's share menu with the caption copied.
   // Phones only allow the share menu straight after a tap, so a slow download asks for one more tap.
-  async function share(card, btn, ta) {
+  async function share(card, btn, ta, save = false) {
     const id = card.dataset.id, it = data.items.find((x) => x.id === id); if (!it) return;
     let file = files.get(id), fresh = false;
     if (!file) {
@@ -151,18 +156,18 @@
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) btn.textContent = 'Getting video… ' + Math.round(got / total * 100) + '%'; }
         const name = (it.title || 'ipfx-video').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) + '.mp4';
         file = new File(parts, name, { type: 'video/mp4' }); files.set(id, file); fresh = true;
-      } catch (err) { T.status('Could not get the video: ' + err.message); btn.textContent = 'Post to TikTok'; return; }
+      } catch (err) { T.status('Could not get the video: ' + err.message); btn.textContent = save ? 'Save to phone' : 'Post to TikTok'; return; }
       finally { btn.disabled = false; }
     }
     const cap = ta.value;
-    navigator.clipboard?.writeText(cap).catch(() => {});
+    if (!save) navigator.clipboard?.writeText(cap).catch(() => {});
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
-        T.status('Shared. After posting on TikTok, tap Mark posted.');
-        btn.textContent = 'Share again';
+        T.status(save ? 'Saved if you chose Save Video: it is in Photos.' : 'Shared. After posting on TikTok, tap Mark posted.');
+        btn.textContent = save ? 'Save to phone' : 'Share again';
       } catch (err) {
-        if (err.name === 'NotAllowedError' || fresh) { btn.textContent = 'Open share menu'; T.status('Video ready: tap Open share menu (caption copied)'); }
+        if (err.name === 'NotAllowedError' || fresh) { btn.textContent = save ? 'Tap again to save' : 'Open share menu'; T.status(save ? 'Video ready: tap again, then Save Video' : 'Video ready: tap Open share menu (caption copied)'); }
         else if (err.name !== 'AbortError') T.status('Share menu failed: ' + err.message);
       }
       return;

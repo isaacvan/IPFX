@@ -232,6 +232,8 @@ const server = http.createServer(async (req, res) => {
       if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
       // the Videos page fetches the file to hand it to the phone's share menu, so the team origins may read it
       const vo = TEAM_ORIGINS.includes(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, 'Access-Control-Expose-Headers': 'Content-Length', Vary: 'Origin' } : {};
+      // ?dl=1: the Save to phone button, so the phone downloads the file instead of playing it
+      if (u.searchParams.get('dl') === '1') vo['Content-Disposition'] = `attachment; filename="${String(content.item(id)?.title || 'ipfx-video').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'ipfx-video'}.mp4"`;
       res.writeHead(m ? 206 : 200, { ...vo, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'private, max-age=3600',
         ...(m ? { 'Content-Range': `bytes ${start}-${end}/${st.size}` } : {}) });
       return createReadStream(content.videoPath(id), { start, end }).pipe(res);

@@ -1,7 +1,10 @@
-# Copies each new vertical video Codex renders (Documents\Codex\...\outputs\<batch>\out\*-vertical.mp4), with its caption from
-# the batch's POSTING-CAPTIONS.txt, to the Oracle server's video queue. Runs every 15 minutes as the scheduled task
+# Copies each new portrait video Codex renders (Documents\Codex\...\outputs\<batch>\out\NN-Title-Portrait-Upload.mp4, older batches
+# NN-Title-vertical.mp4), with its caption from the batch's POSTING-CAPTIONS.txt, to the Oracle server's video queue. One file per
+# numbered video: Portrait-Upload, else vertical, else Portrait-4K. A video waits until the captions file has its number (Codex
+# writes captions when a batch is finished); after 24 hours it goes without one. Runs every 5 minutes as the scheduled task
 # "IPFX content sync". It only copies: nothing is posted until the owner approves the video on the team Videos page.
 # Installed copy: C:\Users\paula\IPFX-tools\content-sync.ps1 (outside AppData so the task can run it).
+param([switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $root  = Join-Path $HOME 'Documents\Codex'
 $tools = Join-Path $HOME 'IPFX-tools'
@@ -14,8 +17,12 @@ New-Item -ItemType Directory -Force -Path $tools, $tmp | Out-Null
 function Write-Log($m) { Add-Content -Path $logf -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding utf8 }
 $done = @{}; if (Test-Path $sent) { Get-Content $sent -Encoding utf8 | ForEach-Object { $done[$_] = 1 } }
 $since = (Get-Date).AddDays(-30); $settled = (Get-Date).AddMinutes(-3)
-$files = @(Get-ChildItem -Path (Join-Path $root '*\*\outputs\*\out\*-vertical.mp4') -File -ErrorAction SilentlyContinue |
-  Where-Object { $_.LastWriteTime -gt $since -and $_.LastWriteTime -lt $settled } | Sort-Object LastWriteTime)
+$rank = @{ 'Portrait-Upload' = 1; 'vertical' = 2; 'Portrait-4K' = 3 }
+$all = @(Get-ChildItem -Path (Join-Path $root '*\*\outputs\*\out\*.mp4') -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.LastWriteTime -gt $since -and $_.LastWriteTime -lt $settled -and $_.BaseName -match '^(\d{1,3})-.+-(Portrait-Upload|vertical|Portrait-4K)$' } |
+  ForEach-Object { [pscustomobject]@{ File = $_; Group = $_.Directory.FullName + '|' + [int]$Matches[1]; Rank = $rank[$Matches[2]] } })
+# the best version of each numbered video in each batch
+$files = @($all | Group-Object Group | ForEach-Object { ($_.Group | Sort-Object Rank | Select-Object -First 1).File } | Sort-Object LastWriteTime)
 $captionCache = @{}
 function Get-Captions($dir) {
   if ($captionCache.ContainsKey($dir)) { return $captionCache[$dir] }
@@ -34,8 +41,11 @@ $n = 0
 foreach ($f in $files) {
   $batchDir = $f.Directory.Parent; $batch = $batchDir.Name; $k = "$batch/$($f.Name)"
   if ($done.ContainsKey($k)) { continue }
-  $title = ($f.BaseName -replace '-vertical$', '' -replace '^\d+-', '' -replace '-', ' '); $caption = ''
+  $title = ($f.BaseName -replace '-(vertical|Portrait-Upload|Portrait-4K)$', '' -replace '^\d+-', '' -replace '-', ' '); $caption = ''
   if ($f.Name -match '^(\d{1,3})-') { $c = (Get-Captions $batchDir.FullName)[[int]$Matches[1]]; if ($c) { $title = $c.title; $caption = $c.caption } }
+  # batch still being made: wait for its captions (up to a day)
+  if (-not $caption -and $f.LastWriteTime -gt (Get-Date).AddHours(-24)) { continue }
+  if ($DryRun) { Write-Host "would send $k  [$title]  caption: $($caption.Length) chars"; continue }
   $base = (($batch + '__' + $f.BaseName) -replace '[^A-Za-z0-9_.-]', '_')
   $meta = Join-Path $tmp ($base + '.json')
   [IO.File]::WriteAllText($meta, (@{ key = $k; title = $title; caption = $caption; batch = $batch; file = $f.Name } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
