@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { evaluate } from './checks.mjs';
+import { businessEvents, due } from './business.mjs';
 const ENV = process.env;
 const STATE = '/var/lib/ipfx-watchdog/state.json';
 const TOPIC = ENV.NTFY_TOPIC, URL_ = ENV.SUPABASE_URL, KEY = ENV.SUPABASE_ANON_KEY;
@@ -51,6 +52,18 @@ try {
 const early = evaluate(s.early, { at: now, hub, apiMs, ops, host });
 s.early = early.state;
 for (const m of early.send) await push(m.title, m.message, m.priority, m.tags);
+// Business news (passes, funded accounts, payouts, yesterday's figures), once every 5 minutes.
+if (due(s.biz, now)) {
+  let ev = null;
+  try {
+    const r = await fetch(URL_ + '/rest/v1/rpc/team_events', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_secret: ENV.HUB_SECRET, p_since: s.biz?.since ?? null }), signal: timeout(15000) });
+    if (r.ok) ev = await r.json();
+  } catch (e) { /* tried again in 5 minutes */ }
+  const biz = businessEvents(s.biz, ev, now);
+  s.biz = biz.state;
+  for (const m of biz.send) await push(m.title, m.message, m.priority, m.tags);
+}
 if (problems.length) {
   s.bad = (s.bad || 0) + 1;
   if (s.bad >= 5 && now - (s.alertedAt || 0) > 3600_000) {

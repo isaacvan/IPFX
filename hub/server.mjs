@@ -127,6 +127,25 @@ function flipViewLimit(key) {
   if (!v || now - v.at > 60_000) { flipViews.set(key, { n: 1, at: now }); if (flipViews.size > 5_000) flipViews.clear(); return true; }
   return ++v.n <= 30;
 }
+const stageCache = new Map();                     // 'YYYY-MM' -> {at, data}
+// Team pages served from here: CORS for the site, two-step sign-in, and only the user ids in FLIP_VIEW_ALLOW / TEAM_VIEW_ALLOW.
+// Returns {reply} when allowed; otherwise it has already answered.
+async function teamAccess(req, res) {
+  const origin = req.headers.origin;
+  const cors = TEAM_ORIGINS.includes(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
+  const reply = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors }); res.end(JSON.stringify(body)); };
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return null; }
+  if (req.method !== 'GET') { reply(405, { ok: false }); return null; }
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!flipViewLimit(token.slice(-24) || 'none')) { reply(429, { ok: false, error: 'busy' }); return null; }
+  let aal = null; try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal; } catch { /* not a token */ }
+  const uid = await verify(token);
+  if (!uid || uid === 'loadtest') { reply(401, { ok: false, error: 'sign_in' }); return null; }
+  if (aal !== 'aal2') { reply(403, { ok: false, error: 'two_step' }); return null; }
+  const allow = `${flipBook.env.FLIP_VIEW_ALLOW || ''} ${env.TEAM_VIEW_ALLOW || ''}`.split(/[\s,]+/).filter(Boolean);
+  if (!allow.includes(uid)) { reply(403, { ok: false, error: 'not_open' }); return null; }
+  return { reply, uid };
+}
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
@@ -173,22 +192,25 @@ const server = http.createServer(async (req, res) => {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
       return send(res, 200, { ok: true, ...flipBook.report() });
     }
+    // Stage report for the team workspace (workspace/stages.html): stages, failed, passed and new traders for a month.
+    // Same sign-in rules as the flip page. One database call per month every two minutes at most, whoever is looking.
+    if (req.url === '/team/stages' || req.url.startsWith('/team/stages?')) {
+      const a = await teamAccess(req, res); if (!a) return;
+      const m = new URL(req.url, 'http://hub').searchParams.get('month');
+      const month = /^20\d\d-(0[1-9]|1[0-2])$/.test(m || '') ? m : new Date().toISOString().slice(0, 7);
+      const hit = stageCache.get(month);
+      if (hit && Date.now() - hit.at < 120_000) return a.reply(200, { ok: true, cached: true, ...hit.data });
+      try {
+        const data = await rpc('team_stage_report', { p_month: month + '-01' });
+        stageCache.set(month, { at: Date.now(), data }); if (stageCache.size > 24) stageCache.delete(stageCache.keys().next().value);
+        return a.reply(200, { ok: true, ...data });
+      } catch (e) { log('stage report failed', String(e.message || e).slice(0, 160)); return a.reply(hit ? 200 : 502, hit ? { ok: true, stale: true, ...hit.data } : { ok: false, error: 'report_failed' }); }
+    }
     // Flipped book trade history for the team workspace (workspace/flip.html). Signed-in team members with the two-step sign-in,
     // and only the user ids listed in FLIP_VIEW_ALLOW (/etc/ipfx-flip.env). Served from memory and a file here: no database reads.
     if (req.url === '/flip/trades' || req.url.startsWith('/flip/trades?')) {
-      const origin = req.headers.origin;
-      const cors = TEAM_ORIGINS.includes(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
-      const reply = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors }); res.end(JSON.stringify(body)); };
-      if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
-      if (req.method !== 'GET') return reply(405, { ok: false });
-      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-      if (!flipViewLimit(token.slice(-24) || 'none')) return reply(429, { ok: false, error: 'busy' });
-      let aal = null; try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal; } catch { /* not a token */ }
-      const uid = await verify(token);
-      if (!uid || uid === 'loadtest') return reply(401, { ok: false, error: 'sign_in' });
-      if (aal !== 'aal2') return reply(403, { ok: false, error: 'two_step' });
-      const allow = String(flipBook.env.FLIP_VIEW_ALLOW || '').split(/[\s,]+/).filter(Boolean);
-      if (!allow.includes(uid)) return reply(403, { ok: false, error: 'not_open' });
+      const a = await teamAccess(req, res); if (!a) return;
+      const reply = a.reply;
       const range = new URL(req.url, 'http://hub').searchParams.get('range') || '7d';
       return reply(200, { ok: true, ...flipBook.trades(range) });
     }

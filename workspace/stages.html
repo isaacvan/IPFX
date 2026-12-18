@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive">
+<title>Stages · IPFX Team</title><link rel="icon" href="/desktop/build/icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/assets/css/team-os.css?v=20261016b">
+<style>
+.os-content{max-width:1720px;padding-left:24px;padding-right:24px}
+.sg-bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin:20px 0 10px}
+.sg-bar h2{margin:0;font-size:15px;font-weight:650}
+.sg-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;color:var(--ink2)}
+.sg-ctl select,.sg-ctl input{font:inherit;font-size:13px;padding:5px 9px;border-radius:8px;border:.5px solid var(--hair);background:var(--raised);color:var(--ink)}
+.sg td,.sg th{font-size:12px;white-space:nowrap;padding:8px 6px}
+.sg th:first-child,.sg td:first-child{padding-left:14px}
+#sgStagesWrap thead th{white-space:normal;vertical-align:bottom;line-height:1.25}
+.sg td{font-variant-numeric:tabular-nums}
+.sg td.b{font-weight:600}
+.sg .em{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px}
+.stat .v{font-size:22px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums}
+.stat .s{font-size:11.5px;color:var(--ink3);margin-top:2px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;border:.5px solid var(--hair);background:var(--raised);color:var(--ink2);cursor:pointer}
+.tabs button[aria-selected="true"]{background:rgba(127,140,160,.18);color:var(--ink);border-color:var(--ink2);font-weight:600}
+.days{display:flex;align-items:flex-end;gap:3px;height:120px;padding:10px 12px 0;border:.5px solid var(--hair);border-radius:12px;background:var(--raised);overflow-x:auto}
+.day{flex:1 0 16px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:16px}
+.day .cols{display:flex;align-items:flex-end;gap:1px;height:84px}
+.day .cols i{display:block;width:4px;border-radius:2px 2px 0 0;min-height:1px}
+.day .lbl{font-size:10px;color:var(--ink3);height:16px}
+.c-j{background:#6b8afd}.c-s{background:#9aa3b2}.c-p{background:var(--green)}.c-f{background:var(--red)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin-top:6px}
+.legend span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+</style>
+<script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
+<body><div class="os-app">
+  <nav class="os-side" id="osSide" aria-label="Team workspace"></nav>
+  <div class="os-pane">
+    <header class="os-toolbar"><h1 id="osTitle">Stages</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
+    <main class="os-content">
+      <p class="lede">How traders are doing at each stage, who passed, who failed and who joined, month by month. Served by the Oracle server, which asks the database at most once every two minutes.</p>
+      <div class="sg-bar"><h2 id="sgMonthTitle">This month</h2><div class="sg-ctl"><label for="sgMonth">Month</label><select id="sgMonth"></select></div></div>
+      <div id="sgStats"></div>
+      <div class="sg-bar"><h2>Day by day</h2></div>
+      <div id="sgDays" class="days"></div>
+      <div class="legend"><span style="--c:#6b8afd">Joined</span><span style="--c:#9aa3b2">Challenges started</span><span style="--c:var(--green)">Passed</span><span style="--c:var(--red)">Failed</span></div>
+      <div class="sg-bar"><h2>Each stage</h2><div class="sg-ctl">Active and return figures are now; started, passed and failed are for the month.</div></div>
+      <div class="tablewrap sg" id="sgStagesWrap"><div class="scroll"><table><thead><tr>
+        <th>Challenge</th><th>Stage</th><th>Sizes</th><th class="r">Active</th><th class="r">Started</th><th class="r">Passed</th><th class="r">Failed</th><th class="r" title="All time: passed out of passed plus failed">Pass rate</th>
+        <th class="r" title="Active accounts">Avg return</th><th class="r">Median</th><th class="r">In profit</th><th class="r">Near target</th><th class="r">Near limit</th><th class="r">No trades</th><th class="r">Avg trades</th><th class="r" title="Average days since the account opened">Avg days</th>
+      </tr></thead><tbody id="sgStages"><tr><td colspan="16" class="muted">Loading…</td></tr></tbody></table></div></div>
+      <div class="sg-bar"><div class="tabs" role="tablist" id="sgTabs"></div>
+        <div class="sg-ctl"><input id="sgSearch" type="search" placeholder="Search email or name" aria-label="Search the list"><button class="btn sm" id="sgCsv" type="button">Download CSV</button></div></div>
+      <div class="tablewrap sg"><div class="scroll"><table><thead id="sgHead"></thead><tbody id="sgRows"><tr><td class="muted">Loading…</td></tr></tbody></table></div></div>
+      <p class="foot">Near target: return at least 75% of the stage target. Near loss limit: at least 75% of the maximum loss used (by balance). Pass and fail times are when the account changed status. Demo accounts are left out.</p>
+    </main>
+  </div>
+</div>
+<script src="/assets/js/team-shell.js?v=20261218a"></script>
+<script>
+(() => {
+  'use strict';
+  const HUB = 'https://hub.ipfxcapital.com/team/stages';
+  const T = window.TeamOS; T.mount({ page: 'stages', title: 'Stages' });
+  const $ = (id) => document.getElementById(id), esc = T.esc;
+  const num = (v) => v == null ? '—' : Number(v).toLocaleString('en-GB');
+  const pct = (v) => v == null ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(2) + '%';
+  const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
+  const usd = (v) => v == null ? '—' : '$' + Number(v).toLocaleString('en-GB', { maximumFractionDigits: 0 });
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? fmt.format(t) : '—'; };
+  const progName = (p, v) => p === 'traditional' ? 'Traditional' : 'Infinity' + (v ? ' ' + v.replace('infinity_', '') : '');
+  const stageName = (s) => s === 'funded' ? 'Funded' : s ? 'Stage ' + s : '—';
+  const REASONS = { daily_loss: 'Daily loss limit', max_drawdown: 'Maximum loss' };
+  let data = null, tab = 'failed', last = 0, busy = false, stopped = false;
+
+  // months: this one and the 11 before
+  const now = new Date();
+  for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); const v = d.toISOString().slice(0, 7);
+    $('sgMonth').insertAdjacentHTML('beforeend', `<option value="${v}">${d.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</option>`); }
+
+  const LISTS = {
+    failed: { label: 'Failed', cols: ['Email', 'Name', 'Challenge', 'Stage', 'Size', 'Reason', 'Failed (UK)', 'Started (UK)', 'Days', 'Trades', 'Return'],
+      row: (r) => [r.email, r.name, progName(r.prog, r.version), stageName(r.stage), usd(r.size), REASONS[r.reason] || r.reason || '—', when(r.at), when(r.started), r.days, r.trades, pct(r.ret)] },
+    passed: { label: 'Passed', cols: ['Email', 'Name', 'Challenge', 'Stage passed', 'Size', 'Passed (UK)', 'Started (UK)', 'Days', 'Trades', 'Return'],
+      row: (r) => [r.email, r.name, progName(r.prog, r.version), stageName(r.stage), usd(r.size), when(r.at), when(r.started), r.days, r.trades, pct(r.ret)] },
+    joined: { label: 'Joined', cols: ['Email', 'Name', 'Signed up (UK)', 'Latest challenge', 'Stage', 'Size', 'Status', 'Trades', 'Return'],
+      row: (r) => [r.email, r.name, when(r.at), r.prog ? progName(r.prog) : 'No challenge yet', stageName(r.stage), usd(r.size), r.status || '—', r.trades ?? '—', r.ret == null ? '—' : pct(r.ret)] },
+  };
+  function stat(k, v, s, cls = '') { return `<div class="stat"><div class="k">${esc(k)}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div>`; }
+  function render() {
+    const d = data, st = d.stages || [], sum = (k) => st.reduce((a, r) => a + (Number(r[k]) || 0), 0), w = d.waiting || {};
+    const mLabel = $('sgMonth').selectedOptions[0]?.textContent || d.month;
+    $('sgMonthTitle').textContent = mLabel;
+    $('sgStats').innerHTML = `<div class="stats">
+      ${stat('Joined', num(d.joined.length), 'new sign-ups')}
+      ${stat('Challenges started', num(sum('started')), 'new accounts, all stages')}
+      ${stat('Passed', num(d.passed.length), 'a stage passed', d.passed.length ? 'good' : '')}
+      ${stat('Failed', num(d.failed.length), 'loss limits hit', d.failed.length ? 'bad' : '')}
+      ${stat('Active now', num(sum('active')), num(sum('noTrades')) + ' have not traded yet')}
+      ${stat('Waiting for you', num((w.idPendingPassed || 0) + (w.payoutsPending || 0)), `${num(w.idPendingPassed)} ID checks after a pass, ${num(w.payoutsPending)} payouts`, (w.idPendingPassed || w.payoutsPending) ? 'bad' : '')}
+    </div>`;
+    const days = d.daily || [], max = Math.max(1, ...days.map((x) => Math.max(x.joined, x.started, x.passed, x.failed)));
+    const h = (v) => Math.round(84 * v / max);
+    $('sgDays').innerHTML = days.length ? days.map((x) => `<div class="day" title="${esc(x.day)}: ${x.joined} joined, ${x.started} started, ${x.passed} passed, ${x.failed} failed">
+      <div class="cols"><i class="c-j" style="height:${h(x.joined)}px"></i><i class="c-s" style="height:${h(x.started)}px"></i><i class="c-p" style="height:${h(x.passed)}px"></i><i class="c-f" style="height:${h(x.failed)}px"></i></div>
+      <div class="lbl">${Number(x.day.slice(8))}</div></div>`).join('') : '<div class="muted">No days yet.</div>';
+    $('sgStages').innerHTML = st.length ? st.map((r) => {
+      const done = (r.passedAll || 0) + (r.failedAll || 0), sizes = Object.entries(r.sizes || {}).sort((a, b) => a[0] - b[0]).map(([k, v]) => usd(k) + ' × ' + v).join(', ');
+      return `<tr><td class="b">${esc(progName(r.prog, r.version))}</td><td>${esc(stageName(r.stage))}</td><td>${esc(sizes || '—')}</td>
+        <td class="r b">${num(r.active)}</td><td class="r">${num(r.started)}</td><td class="r good">${num(r.passed)}</td><td class="r bad">${num(r.failed)}</td>
+        <td class="r" title="${r.passedAll} passed of ${done}">${done ? (100 * r.passedAll / done).toFixed(1) + '%' : '—'}</td>
+        <td class="r ${tone(r.avgRet)}">${pct(r.avgRet)}</td><td class="r ${tone(r.medianRet)}">${pct(r.medianRet)}</td><td class="r">${num(r.inProfit)}</td>
+        <td class="r">${num(r.nearTarget)}</td><td class="r">${num(r.nearLimit)}</td><td class="r">${num(r.noTrades)}</td><td class="r">${r.avgTrades ?? '—'}</td><td class="r">${r.avgDays ?? '—'}</td></tr>`;
+    }).join('') : '<tr><td colspan="16" class="muted">No accounts.</td></tr>';
+    $('sgTabs').innerHTML = Object.entries(LISTS).map(([k, v]) => `<button type="button" role="tab" aria-selected="${k === tab}" data-tab="${k}">${v.label} (${num(d[k].length)})</button>`).join('');
+    renderList();
+  }
+  function listRows() {
+    const q = $('sgSearch').value.trim().toLowerCase(), L = LISTS[tab];
+    return (data?.[tab] || []).filter((r) => !q || (r.email || '').toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q)).map(L.row);
+  }
+  function renderList() {
+    const L = LISTS[tab], rows = listRows();
+    $('sgHead').innerHTML = '<tr>' + L.cols.map((c) => `<th>${esc(c)}</th>`).join('') + '</tr>';
+    $('sgRows').innerHTML = rows.length ? rows.slice(0, 1000).map((cells) => '<tr>' + cells.map((c, i) => `<td class="${i === 0 ? 'em' : ''} ${typeof c === 'string' && /^[+-]\d/.test(c) ? tone(parseFloat(c)) : ''}">${esc(String(c ?? '—'))}</td>`).join('') + '</tr>').join('')
+      : `<tr><td colspan="${L.cols.length}" class="muted">Nobody in this list for the month.</td></tr>`;
+  }
+  function csv() {
+    const L = LISTS[tab], rows = [L.cols, ...listRows()];
+    const text = rows.map((r) => r.map((c) => { const s = String(c ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = `ipfx-${tab}-${data?.month || 'month'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function load() {
+    if (busy || stopped) return; busy = true;
+    try {
+      const { data: { session } } = await T.sb.auth.getSession();
+      if (!session) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); return; }
+      const r = await fetch(HUB + '?month=' + encodeURIComponent($('sgMonth').value), { headers: { Authorization: 'Bearer ' + session.access_token }, cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      const j = await r.json().catch(() => null);
+      if (r.status === 401) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); return; }
+      if (r.status === 403) { stopped = true; T.status(j?.error === 'two_step' ? 'Sign in to Team with the two-step code' : 'This page is not open to your account'); return; }
+      if (!r.ok || !j?.ok) throw new Error('unavailable');
+      data = j; render(); last = Date.now(); tick();
+    } catch { T.status('Oracle server not reachable — retrying'); }
+    finally { busy = false; }
+  }
+  function tick() { if (last && !stopped) T.status('Updated ' + Math.round((Date.now() - last) / 1000) + ' seconds ago'); }
+  $('refreshBtn').addEventListener('click', load);
+  $('sgMonth').addEventListener('change', () => { data = null; load(); });
+  $('sgTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b || !data) return; tab = b.dataset.tab; render(); });
+  $('sgSearch').addEventListener('input', () => data && renderList());
+  $('sgCsv').addEventListener('click', () => data && csv());
+  setInterval(() => { if (!document.hidden) load(); }, 60000);
+  setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body></html>
