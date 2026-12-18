@@ -1,0 +1,50 @@
+# Copies each new vertical video Codex renders (Documents\Codex\...\outputs\<batch>\out\*-vertical.mp4), with its caption from
+# the batch's POSTING-CAPTIONS.txt, to the Oracle server's video queue. Runs every 15 minutes as the scheduled task
+# "IPFX content sync". It only copies: nothing is posted until the owner approves the video on the team Videos page.
+# Installed copy: C:\Users\paula\IPFX-tools\content-sync.ps1 (outside AppData so the task can run it).
+$ErrorActionPreference = 'Stop'
+$root  = Join-Path $HOME 'Documents\Codex'
+$tools = Join-Path $HOME 'IPFX-tools'
+$sent  = Join-Path $tools 'content-sync-sent.txt'
+$logf  = Join-Path $tools 'content-sync.log'
+$tmp   = Join-Path $tools 'content-sync-tmp'
+$key   = Join-Path $HOME '.ssh\ipfx_hub'
+$dest  = 'ubuntu@130.162.185.68:/var/lib/ipfx-content/incoming/'
+New-Item -ItemType Directory -Force -Path $tools, $tmp | Out-Null
+function Write-Log($m) { Add-Content -Path $logf -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding utf8 }
+$done = @{}; if (Test-Path $sent) { Get-Content $sent -Encoding utf8 | ForEach-Object { $done[$_] = 1 } }
+$since = (Get-Date).AddDays(-30); $settled = (Get-Date).AddMinutes(-3)
+$files = @(Get-ChildItem -Path (Join-Path $root '*\*\outputs\*\out\*-vertical.mp4') -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.LastWriteTime -gt $since -and $_.LastWriteTime -lt $settled } | Sort-Object LastWriteTime)
+$captionCache = @{}
+function Get-Captions($dir) {
+  if ($captionCache.ContainsKey($dir)) { return $captionCache[$dir] }
+  $map = @{}
+  $f = Get-ChildItem -Path $dir -Filter 'POSTING-CAPTIONS.txt' -File -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($f) {
+    $text = (Get-Content $f.FullName -Raw -Encoding utf8) -replace "`r", ''
+    foreach ($block in ($text -split "\n\s*\n")) {
+      $lines = @($block -split "\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+      if ($lines.Count -gt 1 -and $lines[0] -match '^(\d{1,3})[.)]\s*(.+)$') { $map[[int]$Matches[1]] = @{ title = $Matches[2]; caption = ($lines[1..($lines.Count - 1)] -join "`n") } }
+    }
+  }
+  $captionCache[$dir] = $map; return $map
+}
+$n = 0
+foreach ($f in $files) {
+  $batchDir = $f.Directory.Parent; $batch = $batchDir.Name; $k = "$batch/$($f.Name)"
+  if ($done.ContainsKey($k)) { continue }
+  $title = ($f.BaseName -replace '-vertical$', '' -replace '^\d+-', '' -replace '-', ' '); $caption = ''
+  if ($f.Name -match '^(\d{1,3})-') { $c = (Get-Captions $batchDir.FullName)[[int]$Matches[1]]; if ($c) { $title = $c.title; $caption = $c.caption } }
+  $base = (($batch + '__' + $f.BaseName) -replace '[^A-Za-z0-9_.-]', '_')
+  $meta = Join-Path $tmp ($base + '.json')
+  [IO.File]::WriteAllText($meta, (@{ key = $k; title = $title; caption = $caption; batch = $batch; file = $f.Name } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+  $vid = Join-Path $tmp ($base + '.mp4'); Copy-Item $f.FullName $vid -Force
+  try {
+    & scp -q -i $key -o BatchMode=yes -o ConnectTimeout=20 $vid $dest; if ($LASTEXITCODE) { throw "video copy failed ($LASTEXITCODE)" }
+    & scp -q -i $key -o BatchMode=yes -o ConnectTimeout=20 $meta $dest; if ($LASTEXITCODE) { throw "caption copy failed ($LASTEXITCODE)" }
+    Add-Content -Path $sent -Value $k -Encoding utf8; $n++
+    Write-Log "sent $k"
+  } catch { Write-Log "FAILED $k : $_" } finally { Remove-Item $vid, $meta -Force -ErrorAction SilentlyContinue }
+}
+if ($n) { Write-Log "$n new video(s) sent" }

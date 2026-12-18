@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive">
+<title>Videos · IPFX Team</title><link rel="icon" href="/desktop/build/icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/assets/css/team-os.css?v=20261016b">
+<style>
+.os-content{max-width:1400px;padding-left:24px;padding-right:24px}
+.vd-bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin:18px 0 12px}
+.vd-bar h2{margin:0;font-size:15px;font-weight:650}
+.tt{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:14px 16px;border:.5px solid var(--hair);border-radius:12px;background:var(--raised);font-size:13px;color:var(--ink2)}
+.tt b{color:var(--ink)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;border:.5px solid var(--hair);background:var(--raised);color:var(--ink2);cursor:pointer}
+.tabs button[aria-selected="true"]{background:rgba(127,140,160,.18);color:var(--ink);border-color:var(--ink2);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.card{border:.5px solid var(--hair);border-radius:14px;background:var(--raised);overflow:hidden;display:flex;flex-direction:column}
+.card video{width:100%;aspect-ratio:9/16;max-height:520px;background:#000;display:block;object-fit:contain}
+.card .gone{aspect-ratio:9/16;max-height:200px;display:grid;place-items:center;color:var(--ink3);font-size:13px;background:rgba(0,0,0,.3)}
+.card .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px}
+.card h3{margin:0;font-size:14px;font-weight:650}
+.card .meta{font-size:11.5px;color:var(--ink3)}
+.card textarea{font:inherit;font-size:13px;line-height:1.45;min-height:96px;resize:vertical;padding:8px 10px;border-radius:9px;border:.5px solid var(--hair);background:var(--bg, #0e0f12);color:var(--ink)}
+.card .row{display:flex;flex-wrap:wrap;gap:8px}
+.pill{display:inline-block;font-size:11px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:rgba(127,140,160,.18);color:var(--ink2)}
+.pill.waiting{background:rgba(107,138,253,.18);color:#9db2ff}.pill.in_drafts,.pill.sending,.pill.approved{background:rgba(234,179,8,.16);color:#f5c84b}
+.pill.posted{background:rgba(34,197,94,.16);color:var(--green)}.pill.failed,.pill.rejected{background:rgba(239,68,68,.14);color:var(--red)}
+.err{font-size:12px;color:var(--red)}
+.btn.go{background:var(--green);border-color:var(--green);color:#04110a;font-weight:650}
+</style>
+<script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
+<body><div class="os-app">
+  <nav class="os-side" id="osSide" aria-label="Team workspace"></nav>
+  <div class="os-pane">
+    <header class="os-toolbar"><h1 id="osTitle">Videos</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
+    <main class="os-content">
+      <p class="lede">New videos from Codex arrive here with their caption, and your phone gets a push. Nothing is posted until you approve it. Approved videos go to your TikTok drafts; open TikTok, paste the caption and post.</p>
+      <div class="tt" id="vdTikTok">Loading…</div>
+      <div class="vd-bar"><div class="tabs" role="tablist" id="vdTabs"></div></div>
+      <div class="grid" id="vdGrid"></div>
+      <p class="foot">TikTok allows 5 drafts waiting to be posted in 24 hours, so approved videos queue for a free slot. Videos you reject or post are deleted from the server after 14 days.</p>
+    </main>
+  </div>
+</div>
+<script src="/assets/js/team-shell.js?v=20261218b"></script>
+<script>
+(() => {
+  'use strict';
+  const HUB = 'https://hub.ipfxcapital.com';
+  const T = window.TeamOS; T.mount({ page: 'videos', title: 'Videos' });
+  const $ = (id) => document.getElementById(id), esc = T.esc;
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? fmt.format(t) : '—'; };
+  const LABEL = { waiting: 'Waiting for you', approved: 'Approved, queued', sending: 'Sending', in_drafts: 'In TikTok drafts', posted: 'Posted', failed: 'Failed', rejected: 'Rejected' };
+  const TABS = { todo: ['waiting', 'failed'], sent: ['approved', 'sending', 'in_drafts'], posted: ['posted'], rejected: ['rejected'] };
+  const TAB_NAMES = { todo: 'To approve', sent: 'Approved', posted: 'Posted', rejected: 'Rejected' };
+  let data = null, tab = 'todo', busy = false, stopped = false, last = 0, editing = new Set();
+
+  async function call(path, opts = {}) {
+    const { data: { session } } = await T.sb.auth.getSession();
+    if (!session) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); throw new Error('sign_in'); }
+    const r = await fetch(HUB + path, { ...opts, headers: { Authorization: 'Bearer ' + session.access_token, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }, cache: 'no-store', signal: AbortSignal.timeout(20000) });
+    const j = await r.json().catch(() => null);
+    if (r.status === 401) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); throw new Error('sign_in'); }
+    if (r.status === 403) { stopped = true; T.status(j?.error === 'two_step' ? 'Sign in to Team with the two-step code' : 'This page is not open to your account'); throw new Error('denied'); }
+    return { r, j };
+  }
+  function renderTikTok() {
+    const t = data.tiktok;
+    $('vdTikTok').innerHTML = !t.appReady
+      ? `<span><b>TikTok app not set up yet.</b> Create the TikTok developer app, then run <code>set-tiktok-app.ps1</code> on your PC to put its keys on the server.</span>`
+      : t.connected
+        ? `<span>TikTok: <b>connected</b>${t.openId ? ' (' + esc(t.openId) + ')' : ''}</span><span>Drafts waiting to be posted: <b>${t.pendingDrafts} of ${t.maxPending}</b> in the last 24 hours</span>${t.refreshUntil ? `<span>Sign-in lasts until ${esc(when(t.refreshUntil))}</span>` : ''}<button class="btn sm" type="button" data-connect>Reconnect</button>`
+        : `<span>TikTok: <b>not connected</b>. Approved videos wait here until you connect.</span><button class="btn sm go" type="button" data-connect>Connect TikTok</button>`;
+    if (t.lastError) $('vdTikTok').insertAdjacentHTML('beforeend', `<span class="err">Last TikTok message: ${esc(t.lastError)}</span>`);
+  }
+  function render() {
+    renderTikTok();
+    const count = (k) => data.items.filter((x) => TABS[k].includes(x.status)).length;
+    $('vdTabs').innerHTML = Object.keys(TABS).map((k) => `<button type="button" role="tab" aria-selected="${k === tab}" data-tab="${k}">${TAB_NAMES[k]} (${count(k)})</button>`).join('');
+    const items = data.items.filter((x) => TABS[tab].includes(x.status));
+    // keep cards that are being edited or playing: only rebuild when the list changed
+    const sig = items.map((x) => x.id + x.status + (x.error || '')).join('|');
+    if ($('vdGrid').dataset.sig === sig) return;
+    $('vdGrid').dataset.sig = sig;
+    $('vdGrid').innerHTML = items.length ? items.map((x) => {
+      const canEdit = ['waiting', 'approved', 'failed'].includes(x.status);
+      return `<article class="card" data-id="${esc(x.id)}">
+        ${x.video ? `<video src="${esc(x.video)}" controls playsinline preload="metadata"></video>` : '<div class="gone">Video removed from the server</div>'}
+        <div class="body"><div><span class="pill ${esc(x.status)}">${esc(LABEL[x.status] || x.status)}</span></div>
+          <h3>${esc(x.title)}</h3>
+          <div class="meta">Arrived ${esc(when(x.addedAt))}${x.batch ? ' · ' + esc(x.batch) : ''}${x.sentAt ? ' · sent to drafts ' + esc(when(x.sentAt)) : ''}</div>
+          <label class="meta" for="cap-${esc(x.id)}">Caption</label>
+          <textarea id="cap-${esc(x.id)}" ${canEdit ? '' : 'readonly'} maxlength="2200">${esc(x.caption || '')}</textarea>
+          ${x.error ? `<div class="err">${esc(x.error)}</div>` : ''}
+          <div class="row"><button class="btn sm" type="button" data-copy>Copy caption</button>
+            ${canEdit ? `<button class="btn sm" type="button" data-act="caption">Save caption</button>` : ''}
+            ${['waiting', 'failed'].includes(x.status) ? `<button class="btn sm go" type="button" data-act="approve">${x.status === 'failed' ? 'Try again' : 'Approve'}</button>` : ''}
+            ${['waiting', 'approved', 'failed'].includes(x.status) ? `<button class="btn sm" type="button" data-act="reject">Reject</button>` : ''}</div>
+        </div></article>`;
+    }).join('') : `<div class="muted">Nothing here.</div>`;
+  }
+  async function load() {
+    if (busy || stopped) return; busy = true;
+    try {
+      const { r, j } = await call('/team/content');
+      if (!r.ok || !j?.ok) throw new Error('unavailable');
+      data = j; render(); last = Date.now(); tick();
+    } catch (e) { if (!['sign_in', 'denied'].includes(e.message)) T.status('Oracle server not reachable — retrying'); }
+    finally { busy = false; }
+  }
+  function tick() { if (last && !stopped) T.status('Updated ' + Math.round((Date.now() - last) / 1000) + ' seconds ago'); }
+  document.addEventListener('click', async (e) => {
+    const tb = e.target.closest('[data-tab]'); if (tb && data) { tab = tb.dataset.tab; $('vdGrid').dataset.sig = ''; render(); return; }
+    if (e.target.closest('[data-connect]')) {
+      try { const { r, j } = await call('/team/tiktok/connect'); if (r.ok && j?.url) location.href = j.url; else T.status('TikTok app keys are not on the server yet'); } catch { /* shown */ }
+      return;
+    }
+    const card = e.target.closest('.card'); if (!card) return;
+    const ta = card.querySelector('textarea');
+    if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(ta.value); T.status('Caption copied'); } catch { ta.select(); } return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const action = b.dataset.act;
+    if (action === 'approve' && !confirm('Send this video to your TikTok drafts?')) return;
+    if (action === 'reject' && !confirm('Reject this video? It will not be sent.')) return;
+    b.disabled = true;
+    try {
+      const { r, j } = await call('/team/content/action', { method: 'POST', body: JSON.stringify({ id: card.dataset.id, action, caption: ta.readOnly ? undefined : ta.value }) });
+      T.status(r.ok ? (action === 'approve' ? 'Approved: it goes to your TikTok drafts in turn' : action === 'reject' ? 'Rejected' : 'Caption saved') : 'Not saved: ' + (j?.error || r.status));
+      $('vdGrid').dataset.sig = ''; await load();
+    } catch { /* shown */ } finally { b.disabled = false; }
+  });
+  $('refreshBtn').addEventListener('click', () => { $('vdGrid').dataset.sig = ''; load(); });
+  setInterval(() => { if (!document.hidden) load(); }, 30000);
+  setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load();
+})();
+</script>
+</body></html>

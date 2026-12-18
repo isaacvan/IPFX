@@ -1,0 +1,11 @@
+#!/bin/bash
+# Installed on the Oracle server as /usr/local/bin/ipfx-tiktok-set (root). Reads the TikTok developer app's client key and
+# secret as KEY=VALUE lines on stdin and merges them into /etc/ipfx-content.env (readable by the hub only). The hub re-reads
+# the file every minute, so no restart is needed. Only these two keys are accepted.
+set -euo pipefail
+f=/etc/ipfx-content.env; keys='^(TIKTOK_CLIENT_KEY|TIKTOK_CLIENT_SECRET)='
+touch "$f"; tmp=$(mktemp)
+grep -vE "$keys" "$f" > "$tmp" || true
+tr -d '\r' | grep -E "$keys" >> "$tmp" || true
+install -m 640 -o root -g ipfxhub "$tmp" "$f"; rm -f "$tmp"
+echo "Saved. The hub picks it up within a minute; then use Connect TikTok on the Videos page."

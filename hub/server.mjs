@@ -13,6 +13,8 @@ import { News } from './news.mjs';
 import { createFeedLog } from './feed-log.mjs';
 import { PriceFeed } from './price-feed.mjs';
 import { FlipBook } from './flip-book.mjs';
+import { ContentQueue } from './content.mjs';
+import { statSync, createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -71,6 +73,9 @@ let lastIngestAt = 0;
 const news = new News({ path: join(STATE_DIR, 'news.json'), log, save: (events) => rpc('news_hub_save', { p_events: events }) });
 const copier = new Copier({ quotes, rpc, log, news, risk });
 // Flipped book paper test (12 Dec 2026): the same trade events, flipped on paper (and on a TradeLocker demo account once a login is set).
+const content = new ContentQueue({ dir: env.CONTENT_DIR || '/var/lib/ipfx-content', stateDir: STATE_DIR, secret: SECRET, log,
+  push: (title, body, priority, tags) => { const topic = env.NTFY_TOPIC || flipBook.env.NTFY_TOPIC; if (!topic) return null;
+    return fetch('https://ntfy.sh/' + topic, { method: 'POST', headers: { Title: title, Priority: priority, Tags: tags }, body, signal: AbortSignal.timeout(10_000) }); } });
 const flipBook = new FlipBook({ quotes, rpc, risk, log, stateDir: STATE_DIR, envPath: env.FLIP_ENV_PATH || '/etc/ipfx-flip.env' });
 
 function ingest(list) {
@@ -130,12 +135,12 @@ function flipViewLimit(key) {
 const stageCache = new Map();                     // 'YYYY-MM' -> {at, data}
 // Team pages served from here: CORS for the site, two-step sign-in, and only the user ids in FLIP_VIEW_ALLOW / TEAM_VIEW_ALLOW.
 // Returns {reply} when allowed; otherwise it has already answered.
-async function teamAccess(req, res) {
+async function teamAccess(req, res, methods = ['GET']) {
   const origin = req.headers.origin;
-  const cors = TEAM_ORIGINS.includes(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
+  const cors = TEAM_ORIGINS.includes(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': methods.join(', ') + ', OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
   const reply = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors }); res.end(JSON.stringify(body)); };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return null; }
-  if (req.method !== 'GET') { reply(405, { ok: false }); return null; }
+  if (!methods.includes(req.method)) { reply(405, { ok: false }); return null; }
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!flipViewLimit(token.slice(-24) || 'none')) { reply(429, { ok: false, error: 'busy' }); return null; }
   let aal = null; try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal; } catch { /* not a token */ }
@@ -159,7 +164,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
+      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), content: content.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
     }
     // Public chart history for IPFX Markets (same answer format as the chart-candles Edge Function, which stays as the fallback).
     if (req.method === 'GET' && req.url.startsWith('/candles?')) {
@@ -191,6 +196,43 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/flip') {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
       return send(res, 200, { ok: true, ...flipBook.report() });
+    }
+    // Video queue for TikTok (workspace/videos.html; hub/content.mjs). Listing and decisions need the team sign-in; the video
+    // files are served with short-lived signed links (a <video> tag cannot send the sign-in).
+    if (req.url === '/team/content' && (req.method === 'GET' || req.method === 'OPTIONS')) {
+      const a = await teamAccess(req, res); if (!a) return;
+      return a.reply(200, { ok: true, ...content.list() });
+    }
+    if (req.url === '/team/content/action') {
+      const a = await teamAccess(req, res, ['POST']); if (!a) return;
+      let b = {}; try { b = JSON.parse(await readBody(req, 16 * 1024) || '{}'); } catch { return a.reply(400, { ok: false, error: 'bad_body' }); }
+      const r = content.act(String(b.id || ''), String(b.action || ''), typeof b.caption === 'string' ? b.caption : null, a.uid);
+      return a.reply(r.ok ? 200 : 409, r);
+    }
+    if (req.url === '/team/tiktok/connect') {
+      const a = await teamAccess(req, res); if (!a) return;
+      const url = content.connectUrl(a.uid);
+      return a.reply(url ? 200 : 409, url ? { ok: true, url } : { ok: false, error: 'no_app_keys' });
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tiktok/callback')) {
+      const q = new URL(req.url, 'http://hub').searchParams;
+      const r = await content.callback(q.get('code'), q.get('state'));
+      const msg = r.ok ? 'TikTok is connected. Approved videos will now go to your TikTok drafts. You can close this page.' : 'TikTok was not connected: ' + r.error;
+      res.writeHead(r.ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPFX · TikTok</title><body style="font:16px system-ui;background:#0b0c0f;color:#eee;padding:32px;max-width:560px">
+        <h2>${r.ok ? 'Connected' : 'Not connected'}</h2><p>${msg.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c])}</p><p><a style="color:#8ab4ff" href="https://ipfxcapital.com/workspace/videos.html">Back to Videos</a></p></body>`);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/content/video/')) {
+      const u = new URL(req.url, 'http://hub'), id = (u.pathname.match(/^\/content\/video\/([a-z0-9]{12})\.mp4$/) || [])[1];
+      if (!id || !content.videoOk(id, u.searchParams.get('e'), u.searchParams.get('s'))) return send(res, 403, { ok: false });
+      let st; try { st = statSync(content.videoPath(id)); } catch { return send(res, 404, { ok: false }); }
+      const m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
+      let start = 0, end = st.size - 1;
+      if (m) { start = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2])); end = m[1] && m[2] ? Math.min(Number(m[2]), st.size - 1) : st.size - 1; }
+      if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+      res.writeHead(m ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'private, max-age=3600',
+        ...(m ? { 'Content-Range': `bytes ${start}-${end}/${st.size}` } : {}) });
+      return createReadStream(content.videoPath(id), { start, end }).pipe(res);
     }
     // Stage report for the team workspace (workspace/stages.html): stages, failed, passed and new traders for a month.
     // Same sign-in rules as the flip page. One database call per month every two minutes at most, whoever is looking.
@@ -369,4 +411,5 @@ server.listen(PORT, '127.0.0.1', () => log(`ipfx-hub listening on ${PORT}, risk 
 news.start();
 copier.start();
 if (env.HUB_FLIP_BOOK !== 'off') flipBook.start();
+if (env.HUB_CONTENT !== 'off') content.start();
 risk.start().then(() => log('risk watcher ready', JSON.stringify(risk.summary()))).catch((e) => log('risk start failed', String(e)));
