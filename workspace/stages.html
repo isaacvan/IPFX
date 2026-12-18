@@ -35,9 +35,11 @@
   <div class="os-pane">
     <header class="os-toolbar"><h1 id="osTitle">Stages</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
     <main class="os-content">
-      <p class="lede">How traders are doing at each stage, who passed, who failed and who joined, month by month. Served by the Oracle server, which asks the database at most once every two minutes.</p>
+      <p class="lede">How traders are doing at each stage, who passed, who failed, who joined and who keeps trading. Served by the Oracle server, which asks the database at most once every two minutes.</p>
       <div class="sg-bar"><h2 id="sgMonthTitle">This month</h2><div class="sg-ctl"><label for="sgMonth">Month</label><select id="sgMonth"></select></div></div>
       <div id="sgStats"></div>
+      <div class="sg-bar"><h2>Right now</h2><div class="sg-ctl">Live figures, whatever month is picked.</div></div>
+      <div id="sgNow"></div>
       <div class="sg-bar"><h2>Day by day</h2></div>
       <div id="sgDays" class="days"></div>
       <div class="legend"><span style="--c:#6b8afd">Joined</span><span style="--c:#9aa3b2">Challenges started</span><span style="--c:var(--green)">Passed</span><span style="--c:var(--red)">Failed</span></div>
@@ -46,6 +48,10 @@
         <th>Challenge</th><th>Stage</th><th>Sizes</th><th class="r">Active</th><th class="r">Started</th><th class="r">Passed</th><th class="r">Failed</th><th class="r" title="All time: passed out of passed plus failed">Pass rate</th>
         <th class="r" title="Active accounts">Avg return</th><th class="r">Median</th><th class="r">In profit</th><th class="r">Near target</th><th class="r">Near limit</th><th class="r">No trades</th><th class="r">Avg trades</th><th class="r" title="Average days since the account opened">Avg days</th>
       </tr></thead><tbody id="sgStages"><tr><td colspan="16" class="muted">Loading…</td></tr></tbody></table></div></div>
+      <div class="sg-bar"><h2>Retention by sign-up week</h2><div class="sg-ctl">Share of each week's sign-ups who did it. Traded in week N: at least one trade in that week after signing up (shown once the week is over).</div></div>
+      <div class="tablewrap sg" id="sgRetWrap"><div class="scroll"><table><thead><tr>
+        <th>Week starting</th><th class="r">Signed up</th><th class="r">Started a challenge</th><th class="r">Ever traded</th><th class="r">Traded in week 1</th><th class="r">Traded in week 2</th><th class="r">Traded in week 4</th><th class="r">Traded in the last 7 days</th>
+      </tr></thead><tbody id="sgRet"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody></table></div></div>
       <div class="sg-bar"><div class="tabs" role="tablist" id="sgTabs"></div>
         <div class="sg-ctl"><input id="sgSearch" type="search" placeholder="Search email or name" aria-label="Search the list"><button class="btn sm" id="sgCsv" type="button">Download CSV</button></div></div>
       <div class="tablewrap sg"><div class="scroll"><table><thead id="sgHead"></thead><tbody id="sgRows"><tr><td class="muted">Loading…</td></tr></tbody></table></div></div>
@@ -97,6 +103,19 @@
       ${stat('Active now', num(sum('active')), num(sum('noTrades')) + ' have not traded yet')}
       ${stat('Waiting for you', num((w.idPendingPassed || 0) + (w.payoutsPending || 0)), `${num(w.idPendingPassed)} ID checks after a pass, ${num(w.payoutsPending)} payouts`, (w.idPendingPassed || w.payoutsPending) ? 'bad' : '')}
     </div>`;
+    const n = d.now || {}, ch = n.prev7d ? Math.round(100 * (n.last7d - n.prev7d) / n.prev7d) : null;
+    $('sgNow').innerHTML = `<div class="stats">
+      ${stat('Sign-ups last hour', num(n.lastHour), num(n.last24h) + ' in the last 24 hours')}
+      ${stat('Sign-ups today (UTC)', num(n.today), '')}
+      ${stat('Sign-ups last 7 days', num(n.last7d), ch == null ? '' : (ch >= 0 ? '+' : '') + ch + '% on the 7 days before (' + num(n.prev7d) + ')', ch == null ? '' : tone(ch))}
+      ${stat('Traders today', num(n.tradersToday), num(n.tradesToday) + ' trades opened today')}
+      ${stat('Traders last 7 days', num(n.tradersLast7d), 'placed at least one trade')}
+    </div>`;
+    const share = (v, of) => v == null ? '<span class="muted">not yet</span>' : `${num(v)} <span class="muted">(${of ? Math.round(100 * v / of) : 0}%)</span>`;
+    $('sgRet').innerHTML = (d.cohorts || []).length ? d.cohorts.map((c) => `<tr><td class="b">${esc(new Date(c.week + 'T00:00:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }))}</td>
+      <td class="r b">${num(c.signed)}</td><td class="r">${share(c.challenge, c.signed)}</td><td class="r">${share(c.traded, c.signed)}</td><td class="r">${share(c.week1, c.signed)}</td>
+      <td class="r">${share(c.week2, c.signed)}</td><td class="r">${share(c.week4, c.signed)}</td><td class="r">${share(c.activeNow, c.signed)}</td></tr>`).join('')
+      : '<tr><td colspan="8" class="muted">No sign-ups yet.</td></tr>';
     const days = d.daily || [], max = Math.max(1, ...days.map((x) => Math.max(x.joined, x.started, x.passed, x.failed)));
     const h = (v) => Math.round(84 * v / max);
     $('sgDays').innerHTML = days.length ? days.map((x) => `<div class="day" title="${esc(x.day)}: ${x.joined} joined, ${x.started} started, ${x.passed} passed, ${x.failed} failed">
