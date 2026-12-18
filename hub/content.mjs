@@ -82,7 +82,7 @@ export class ContentQueue {
   scanIncoming() {
     const inc = join(this.dir, 'incoming'); let names = [];
     try { names = fs.readdirSync(inc); } catch { return 0; }
-    let added = 0;
+    const added = [];
     for (const n of names.filter((x) => x.endsWith('.json'))) {
       const base = n.slice(0, -5), mp4 = join(inc, base + '.mp4'), meta = join(inc, n);
       let st; try { st = fs.statSync(mp4); } catch { continue; }
@@ -94,12 +94,15 @@ export class ContentQueue {
       try { fs.mkdirSync(join(this.dir, 'videos'), { recursive: true }); fs.renameSync(mp4, this.videoPath(id)); fs.unlinkSync(meta); } catch (e) { this.log('content move failed', String(e)); continue; }
       const it = { id, key, title: clean(m.title || base, 160), caption: clean(m.caption, 2200), batch: clean(m.batch, 120), file: clean(m.file || basename(mp4), 200),
         size: st.size, addedAt: this.now(), status: 'waiting' };
-      this.s.items.push(it); added++;
+      this.s.items.push(it); added.push(it);
       this.log('content new', id, it.title);
-      this.push('New video to approve', `${it.title}\nApprove or reject: ${this.pageUrl}`);
     }
-    if (added) this.save();
-    return added;
+    if (!added.length) return 0;
+    this.save();
+    // one push per pick-up, however many arrived together
+    if (added.length === 1) this.push('New video to approve', `${added[0].title}\nApprove or reject: ${this.pageUrl}`);
+    else this.push(`${added.length} new videos to approve`, added.slice(0, 5).map((x) => '- ' + x.title).join('\n') + (added.length > 5 ? `\n…and ${added.length - 5} more` : '') + `\nApprove or reject: ${this.pageUrl}`);
+    return added.length;
   }
   // ---------- the page ----------
   sign(id, exp) { return createHmac('sha256', this.secret).update(`video:${id}:${exp}`).digest('base64url'); }
@@ -122,9 +125,9 @@ export class ContentQueue {
   // approve | reject | caption | retry. Approve only queues; the sender uploads in turn.
   act(id, action, caption, who) {
     const it = this.item(id); if (!it) return { ok: false, error: 'not_found' };
-    if (caption != null) { if (!['waiting', 'approved', 'failed'].includes(it.status)) return { ok: false, error: 'already_sent' }; it.caption = clean(caption, 2200); }
-    if (action === 'approve') { if (!['waiting', 'failed', 'rejected'].includes(it.status)) return { ok: false, error: 'not_waiting' }; Object.assign(it, { status: 'approved', decidedAt: this.now(), decidedBy: who, error: null }); }
-    else if (action === 'reject') { if (!['waiting', 'approved', 'failed'].includes(it.status)) return { ok: false, error: 'already_sent' }; Object.assign(it, { status: 'rejected', decidedAt: this.now(), decidedBy: who }); }
+    if (caption != null) { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; it.caption = clean(caption, 2200); }
+    if (action === 'approve') { if (!['waiting', 'failed', 'rejected', 'older'].includes(it.status)) return { ok: false, error: 'not_waiting' }; Object.assign(it, { status: 'approved', decidedAt: this.now(), decidedBy: who, error: null }); }
+    else if (action === 'reject') { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; Object.assign(it, { status: 'rejected', decidedAt: this.now(), decidedBy: who }); }
     else if (action !== 'caption') return { ok: false, error: 'bad_action' };
     this.save(); this.log('content', action, id);
     if (action === 'approve') setTimeout(() => this.sendNext().catch(() => {}), 10);

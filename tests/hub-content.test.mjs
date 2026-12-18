@@ -78,6 +78,7 @@ test('nothing is uploaded before approval; approval uploads to TikTok drafts wit
 test('at most 5 unposted drafts a day; rejected videos are never sent; expired tokens are refreshed', async () => {
   const { q, add, calls, replies, clock } = setup();
   for (let i = 0; i < 7; i++) add('b__0' + i, { key: 'b/0' + i, title: 'V' + i, caption: 'c' }); q.scanIncoming();
+  assert.equal(q.pushes ?? null, null);
   q.tok = { access_token: 'old', refresh_token: 'rt', access_until: clock.t + 60_000, refresh_until: clock.t + 100 * 86400_000 };
   const ids = q.s.items.map((x) => x.id);
   q.act(ids[6], 'reject');
@@ -93,6 +94,15 @@ test('at most 5 unposted drafts a day; rejected videos are never sent; expired t
   assert.equal(q.s.items.filter((x) => x.status === 'approved').length, 1);          // waits for tomorrow
   assert.equal(q.item(ids[6]).status, 'rejected');
   assert.ok(calls.every((c) => !c.url.includes('/u/6')));
+});
+
+test('many videos arriving together make one push, not one each', () => {
+  const { q, pushes, add } = setup();
+  for (let i = 0; i < 8; i++) add('b__1' + i, { key: 'b/1' + i, title: 'Clip ' + i, caption: 'c' });
+  assert.equal(q.scanIncoming(), 8);
+  assert.equal(pushes.length, 1); assert.equal(pushes[0].t, '8 new videos to approve'); assert.match(pushes[0].b, /and 3 more/);
+  const id = q.s.items[0].id; q.item(id).status = 'older';
+  assert.equal(q.act(id, 'approve').ok, true);
 });
 
 test('TikTok sign-in: only a fresh state from the page is accepted; no app keys means no link', async () => {
