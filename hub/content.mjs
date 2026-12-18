@@ -100,8 +100,8 @@ export class ContentQueue {
     if (!added.length) return 0;
     this.save();
     // one push per pick-up, however many arrived together
-    if (added.length === 1) this.push('New video to approve', `${added[0].title}\nApprove or reject: ${this.pageUrl}`);
-    else this.push(`${added.length} new videos to approve`, added.slice(0, 5).map((x) => '- ' + x.title).join('\n') + (added.length > 5 ? `\n…and ${added.length - 5} more` : '') + `\nApprove or reject: ${this.pageUrl}`);
+    if (added.length === 1) this.push('New video to approve', `${added[0].title}\nOpen to post or reject: ${this.pageUrl}`);
+    else this.push(`${added.length} new videos to approve`, added.slice(0, 5).map((x) => '- ' + x.title).join('\n') + (added.length > 5 ? `\n…and ${added.length - 5} more` : '') + `\nOpen to post or reject: ${this.pageUrl}`);
     return added.length;
   }
   // ---------- the page ----------
@@ -128,6 +128,8 @@ export class ContentQueue {
     if (caption != null) { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; it.caption = clean(caption, 2200); }
     if (action === 'approve') { if (!['waiting', 'failed', 'rejected', 'older'].includes(it.status)) return { ok: false, error: 'not_waiting' }; Object.assign(it, { status: 'approved', decidedAt: this.now(), decidedBy: who, error: null }); }
     else if (action === 'reject') { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; Object.assign(it, { status: 'rejected', decidedAt: this.now(), decidedBy: who }); }
+    // posted: the owner shared it from their phone and posted it in the TikTok app themselves
+    else if (action === 'posted') { if (!['waiting', 'approved', 'failed', 'older', 'in_drafts'].includes(it.status)) return { ok: false, error: 'not_open' }; Object.assign(it, { status: 'posted', decidedAt: this.now(), decidedBy: who, postedBy: 'phone', error: null }); }
     else if (action !== 'caption') return { ok: false, error: 'bad_action' };
     this.save(); this.log('content', action, id);
     if (action === 'approve') setTimeout(() => this.sendNext().catch(() => {}), 10);

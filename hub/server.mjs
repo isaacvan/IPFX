@@ -230,7 +230,9 @@ const server = http.createServer(async (req, res) => {
       let start = 0, end = st.size - 1;
       if (m) { start = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2])); end = m[1] && m[2] ? Math.min(Number(m[2]), st.size - 1) : st.size - 1; }
       if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
-      res.writeHead(m ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'private, max-age=3600',
+      // the Videos page fetches the file to hand it to the phone's share menu, so the team origins may read it
+      const vo = TEAM_ORIGINS.includes(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, 'Access-Control-Expose-Headers': 'Content-Length', Vary: 'Origin' } : {};
+      res.writeHead(m ? 206 : 200, { ...vo, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'private, max-age=3600',
         ...(m ? { 'Content-Range': `bytes ${start}-${end}/${st.size}` } : {}) });
       return createReadStream(content.videoPath(id), { start, end }).pipe(res);
     }

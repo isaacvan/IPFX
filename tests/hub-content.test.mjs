@@ -103,6 +103,9 @@ test('many videos arriving together make one push, not one each', () => {
   assert.equal(pushes.length, 1); assert.equal(pushes[0].t, '8 new videos to approve'); assert.match(pushes[0].b, /and 3 more/);
   const id = q.s.items[0].id; q.item(id).status = 'older';
   assert.equal(q.act(id, 'approve').ok, true);
+  const id2 = q.s.items[1].id;
+  assert.equal(q.act(id2, 'posted', null, 'owner').ok, true); assert.equal(q.item(id2).status, 'posted');
+  assert.equal(q.act(id2, 'posted').ok, false);
 });
 
 test('TikTok sign-in: only a fresh state from the page is accepted; no app keys means no link', async () => {

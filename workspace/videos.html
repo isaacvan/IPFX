@@ -14,7 +14,7 @@
 .tabs button[aria-selected="true"]{background:rgba(127,140,160,.18);color:var(--ink);border-color:var(--ink2);font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
 .card{border:.5px solid var(--hair);border-radius:14px;background:var(--raised);overflow:hidden;display:flex;flex-direction:column}
-.card video{width:100%;aspect-ratio:9/16;max-height:520px;background:#000;display:block;object-fit:contain}
+.card video{width:100%;aspect-ratio:9/16;max-height:min(520px,55vh);background:#000;display:block;object-fit:contain}
 .card .gone{aspect-ratio:9/16;max-height:200px;display:grid;place-items:center;color:var(--ink3);font-size:13px;background:rgba(0,0,0,.3)}
 .card .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px}
 .card h3{margin:0;font-size:14px;font-weight:650}
@@ -33,11 +33,11 @@
   <div class="os-pane">
     <header class="os-toolbar"><h1 id="osTitle">Videos</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
     <main class="os-content">
-      <p class="lede">New videos from Codex arrive here with their caption, and your phone gets a push. Nothing is posted until you approve it. Approved videos go to your TikTok drafts; open TikTok, paste the caption and post.</p>
+      <p class="lede">New videos from Codex arrive here with their caption, and your phone gets a push. Nothing is posted unless you post it.</p>
       <div class="tt" id="vdTikTok">Loading…</div>
       <div class="vd-bar"><div class="tabs" role="tablist" id="vdTabs"></div></div>
       <div class="grid" id="vdGrid"></div>
-      <p class="foot">Older batches: videos Codex made before 17 Dec, including several sound versions of the same video; approve any you still want. TikTok allows 5 drafts waiting to be posted in 24 hours, so approved videos queue for a free slot. Videos you reject or post are deleted from the server after 14 days.</p>
+      <p class="foot">Older batches: videos Codex made before 17 Dec, including several sound versions of the same video; post any you still want. On a computer, Post to TikTok saves the video file instead of opening a share menu. Videos you reject or post are deleted from the server after 14 days.</p>
     </main>
   </div>
 </div>
@@ -51,9 +51,11 @@
   const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? fmt.format(t) : '—'; };
   const LABEL = { older: 'Older batch', waiting: 'Waiting for you', approved: 'Approved, queued', sending: 'Sending', in_drafts: 'In TikTok drafts', posted: 'Posted', failed: 'Failed', rejected: 'Rejected' };
-  const TABS = { todo: ['waiting', 'failed'], sent: ['approved', 'sending', 'in_drafts'], posted: ['posted'], older: ['older'], rejected: ['rejected'] };
-  const TAB_NAMES = { todo: 'To approve', sent: 'Approved', posted: 'Posted', older: 'Older batches', rejected: 'Rejected' };
-  let data = null, tab = 'todo', busy = false, stopped = false, last = 0, editing = new Set();
+  const TABS = { todo: ['waiting', 'failed', 'approved'], sent: ['sending', 'in_drafts'], posted: ['posted'], older: ['older'], rejected: ['rejected'] };
+  const TAB_NAMES = { todo: 'To post', sent: 'In TikTok drafts', posted: 'Posted', older: 'Older batches', rejected: 'Rejected' };
+  const OPEN = ['waiting', 'approved', 'failed', 'older'];
+  let data = null, tab = 'todo', busy = false, stopped = false, last = 0;
+  const files = new Map();   // id -> File, fetched once so a second tap can open the share menu straight away
 
   async function call(path, opts = {}) {
     const { data: { session } } = await T.sb.auth.getSession();
@@ -67,7 +69,7 @@
   function renderTikTok() {
     const t = data.tiktok;
     $('vdTikTok').innerHTML = !t.appReady
-      ? `<span><b>TikTok app not set up yet.</b> Create the TikTok developer app, then run <code>set-tiktok-app.ps1</code> on your PC to put its keys on the server.</span>`
+      ? `<span><b>How to post:</b> open this page on your phone, tap <b>Post to TikTok</b> on a video, choose TikTok in the share menu, paste the caption (already copied) and post. Then tap <b>Mark posted</b>.</span>`
       : t.connected
         ? `<span>TikTok: <b>connected</b>${t.openId ? ' (' + esc(t.openId) + ')' : ''}</span><span>Drafts waiting to be posted: <b>${t.pendingDrafts} of ${t.maxPending}</b> in the last 24 hours</span>${t.refreshUntil ? `<span>Sign-in lasts until ${esc(when(t.refreshUntil))}</span>` : ''}<button class="btn sm" type="button" data-connect>Reconnect</button>`
         : `<span>TikTok: <b>not connected</b>. Approved videos wait here until you connect.</span><button class="btn sm go" type="button" data-connect>Connect TikTok</button>`;
@@ -76,7 +78,7 @@
   function render() {
     renderTikTok();
     const count = (k) => data.items.filter((x) => TABS[k].includes(x.status)).length;
-    $('vdTabs').innerHTML = Object.keys(TABS).map((k) => `<button type="button" role="tab" aria-selected="${k === tab}" data-tab="${k}">${TAB_NAMES[k]} (${count(k)})</button>`).join('');
+    $('vdTabs').innerHTML = Object.keys(TABS).filter((k) => k !== 'sent' || data.tiktok.connected || count(k)).map((k) => `<button type="button" role="tab" aria-selected="${k === tab}" data-tab="${k}">${TAB_NAMES[k]} (${count(k)})</button>`).join('');
     const items = data.items.filter((x) => TABS[tab].includes(x.status));
     // keep cards that are being edited or playing: only rebuild when the list changed
     const sig = items.map((x) => x.id + x.status + (x.error || '')).join('|');
@@ -92,10 +94,13 @@
           <label class="meta" for="cap-${esc(x.id)}">Caption</label>
           <textarea id="cap-${esc(x.id)}" ${canEdit ? '' : 'readonly'} maxlength="2200">${esc(x.caption || '')}</textarea>
           ${x.error ? `<div class="err">${esc(x.error)}</div>` : ''}
-          <div class="row"><button class="btn sm" type="button" data-copy>Copy caption</button>
+          <div class="row">
+            ${OPEN.includes(x.status) && x.video ? `<button class="btn sm go" type="button" data-share>${files.has(x.id) ? 'Open share menu' : 'Post to TikTok'}</button>` : ''}
+            <button class="btn sm" type="button" data-copy>Copy caption</button>
             ${canEdit ? `<button class="btn sm" type="button" data-act="caption">Save caption</button>` : ''}
-            ${['waiting', 'failed', 'older'].includes(x.status) ? `<button class="btn sm go" type="button" data-act="approve">${x.status === 'failed' ? 'Try again' : 'Approve'}</button>` : ''}
-            ${['waiting', 'approved', 'failed', 'older'].includes(x.status) ? `<button class="btn sm" type="button" data-act="reject">Reject</button>` : ''}</div>
+            ${[...OPEN, 'in_drafts'].includes(x.status) ? `<button class="btn sm" type="button" data-act="posted">Mark posted</button>` : ''}
+            ${data.tiktok.connected && ['waiting', 'failed', 'older'].includes(x.status) ? `<button class="btn sm" type="button" data-act="approve">${x.status === 'failed' ? 'Try drafts again' : 'Send to drafts'}</button>` : ''}
+            ${OPEN.includes(x.status) ? `<button class="btn sm" type="button" data-act="reject">Reject</button>` : ''}</div>
         </div></article>`;
     }).join('') : `<div class="muted">Nothing here.</div>`;
   }
@@ -118,17 +123,55 @@
     const card = e.target.closest('.card'); if (!card) return;
     const ta = card.querySelector('textarea');
     if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(ta.value); T.status('Caption copied'); } catch { ta.select(); } return; }
+    const sh = e.target.closest('[data-share]'); if (sh) { share(card, sh, ta); return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const action = b.dataset.act;
     if (action === 'approve' && !confirm('Send this video to your TikTok drafts?')) return;
+    if (action === 'posted' && !confirm('Mark this video as posted on TikTok?')) return;
     if (action === 'reject' && !confirm('Reject this video? It will not be sent.')) return;
     b.disabled = true;
     try {
       const { r, j } = await call('/team/content/action', { method: 'POST', body: JSON.stringify({ id: card.dataset.id, action, caption: ta.readOnly ? undefined : ta.value }) });
-      T.status(r.ok ? (action === 'approve' ? 'Approved: it goes to your TikTok drafts in turn' : action === 'reject' ? 'Rejected' : 'Caption saved') : 'Not saved: ' + (j?.error || r.status));
+      T.status(r.ok ? ({ approve: 'Approved: it goes to your TikTok drafts in turn', reject: 'Rejected', posted: 'Marked as posted', caption: 'Caption saved' })[action] : 'Not saved: ' + (j?.error || r.status));
+      if (r.ok && ['posted', 'reject'].includes(action)) files.delete(card.dataset.id);
       $('vdGrid').dataset.sig = ''; await load();
     } catch { /* shown */ } finally { b.disabled = false; }
   });
+  // Post to TikTok: fetch the video once (with progress), then hand it to the phone's share menu with the caption copied.
+  // Phones only allow the share menu straight after a tap, so a slow download asks for one more tap.
+  async function share(card, btn, ta) {
+    const id = card.dataset.id, it = data.items.find((x) => x.id === id); if (!it) return;
+    let file = files.get(id), fresh = false;
+    if (!file) {
+      btn.disabled = true;
+      try {
+        const r = await fetch(it.video, { cache: 'no-store' });
+        if (!r.ok) throw new Error(r.status === 403 ? 'link expired, tap Refresh' : 'HTTP ' + r.status);
+        const total = Number(r.headers.get('Content-Length')) || 0, rd = r.body.getReader(), parts = []; let got = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) btn.textContent = 'Getting video… ' + Math.round(got / total * 100) + '%'; }
+        const name = (it.title || 'ipfx-video').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) + '.mp4';
+        file = new File(parts, name, { type: 'video/mp4' }); files.set(id, file); fresh = true;
+      } catch (err) { T.status('Could not get the video: ' + err.message); btn.textContent = 'Post to TikTok'; return; }
+      finally { btn.disabled = false; }
+    }
+    const cap = ta.value;
+    navigator.clipboard?.writeText(cap).catch(() => {});
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        T.status('Shared. After posting on TikTok, tap Mark posted.');
+        btn.textContent = 'Share again';
+      } catch (err) {
+        if (err.name === 'NotAllowedError' || fresh) { btn.textContent = 'Open share menu'; T.status('Video ready: tap Open share menu (caption copied)'); }
+        else if (err.name !== 'AbortError') T.status('Share menu failed: ' + err.message);
+      }
+      return;
+    }
+    // computer or older phone: save the file instead
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    T.status('Video saved and caption copied. Post it on TikTok, then tap Mark posted.');
+  }
   $('refreshBtn').addEventListener('click', () => { $('vdGrid').dataset.sig = ''; load(); });
   setInterval(() => { if (!document.hidden) load(); }, 30000);
   setInterval(tick, 1000);
