@@ -58,6 +58,37 @@
   }
 
   // ---------- UI helpers ----------
+  // Colour-coded icons (rows, headers, stat cards): each kind of thing always has the same colour and symbol.
+  const P = {
+    mail: '<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>',
+    inbox: '<path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
+    today: '<path d="M4 13h7V4H4zM13 20h7v-9h-7zM4 20h7v-4H4zM13 4v5h7V4z"/>',
+    results: '<path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/>',
+    stages: '<path d="M4 19h4v-5H4zM10 19h4V9h-4zM16 19h4V4h-4z"/>',
+    more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
+    people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14c2 .6 3 2.6 3 6"/>',
+    queue: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>',
+    money: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M7 9v.01M17 15v.01"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    flip: '<path d="M7 4L3 8l4 4"/><path d="M3 8h13"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8"/>',
+    play: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+    shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+    warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.01"/>',
+    pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>',
+    out: '<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  };
+  const ic = (name, color, big) => `<span class="ic ${color}${big ? ' big' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg></span>`;
+  const TAB = { inbox: ['inbox', 'blue'], today: ['today', 'violet'], results: ['results', 'green'], stages: ['stages', 'amber'], more: ['more', 'cyan'] };
+  let curTab = 'inbox';
+
   function toast(text, bad = false) {
     document.querySelectorAll('.toast').forEach((t) => t.remove());
     const el = document.createElement('div'); el.className = 'toast' + (bad ? ' bad' : ''); el.setAttribute('role', 'status'); el.textContent = text;
@@ -76,12 +107,12 @@
     top.classList.toggle('sub', !!back);
     topRow.innerHTML = back
       ? `<button class="iconbtn back" type="button" id="backBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>${esc(back.label)}</button><h1>${esc(title)}</h1>${right || '<span class="spacer"></span>'}`
-      : `<h1>${esc(title)}</h1>${right}`;
+      : `${TAB[curTab] ? ic(TAB[curTab][0], TAB[curTab][1], true) : ''}<h1>${esc(title)}</h1>${right}`;
     if (back) $('backBtn').addEventListener('click', () => { if (history.length > 1 && back.history) history.back(); else location.hash = back.hash; });
     document.title = title + ' · IPFX Team';
   }
   const refreshBtn = '<button class="iconbtn" type="button" id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>';
-  function setTab(tab) { document.querySelectorAll('.tabbar a').forEach((a) => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); }
+  function setTab(tab) { curTab = tab; document.body.dataset.tab = tab; document.querySelectorAll('.tabbar a').forEach((a) => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); }
   function setBar(html) { bar.innerHTML = html ? `<div class="actionbar">${html}</div>` : ''; main.classList.toggle('withbar', !!html); }
   addEventListener('scroll', () => top.classList.toggle('scrolled', scrollY > 4), { passive: true });
 
@@ -110,17 +141,25 @@
     else if (m.status === 'sent') c.push('<span class="chip">Replied ' + esc(ago(m.sentAt)) + '</span>');
     else if (m.automated) c.push('<span class="chip">Automatic email</span>');
     else c.push('<span class="chip red">No draft</span>');
-    if (m.category && m.category !== 'other') c.push(`<span class="chip">${esc(m.category)}</span>`);
+    if (m.category && m.category !== 'other') c.push(`<span class="chip ${CAT[m.category] || 'indigo'}">${esc(m.category)}</span>`);
     if (m.attachments) c.push(`<span class="chip">📎 ${m.attachments}</span>`);
     if (m.alias && m.alias !== 'enquiries') c.push(`<span class="chip">${esc(m.alias)}@</span>`);
     return c.join('');
   }
+  // Round initials, coloured by what the email needs: amber = your decision, green = draft ready, blue = drafting, red = no draft, grey = done or automatic
+  function avatar(m) {
+    const col = m.status === 'sent' || m.archived ? 'grey' : m.automated ? 'grey' : m.status === 'drafting' ? 'blue' : m.status === 'draft' ? (m.needsOwner ? 'amber' : 'green') : 'red';
+    const name = (m.from.name || m.from.address || '?').replace(/[^A-Za-z0-9 ]/g, ' ').trim();
+    const ini = (name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('') || '?').toUpperCase();
+    return `<span class="av ${col}">${esc(ini)}</span>`;
+  }
+  const CAT = { 'account problem': 'violet', payout: 'green', 'id check': 'cyan', 'rules question': 'blue', complaint: 'red', business: 'indigo', spam: 'grey', 'billing': 'pink' };
   function renderInbox(j) {
     const items = j.items || [];
     const install = !standalone && /iPhone|iPad/.test(navigator.userAgent) ? '<div class="install"><b>Add to your Home Screen:</b> tap the Share button <span aria-hidden="true">⬆︎</span> below, then <b>Add to Home Screen</b>. IPFX Team then opens full screen like an app.</div>' : '';
     const noKey = j.claude === false ? '<div class="errbox">Drafting is switched off until the Claude API key is added on the server. Emails still arrive here.</div>' : '';
     main.innerHTML = `${install}${noKey}<div class="seg" role="tablist"><button type="button" role="tab" data-box="open" aria-selected="${box === 'open'}">To answer${j.counts?.open ? ' (' + j.counts.open + ')' : ''}</button><button type="button" role="tab" data-box="done" aria-selected="${box === 'done'}">Done</button></div>
-      ${items.length ? `<div class="list">${items.map((m) => `<button class="cell" type="button" data-id="${esc(m.id)}"><span class="dot${m.status === 'sent' || m.archived ? ' off' : ''}"></span><span class="b">
+      ${items.length ? `<div class="list">${items.map((m) => `<button class="cell" type="button" data-id="${esc(m.id)}">${avatar(m)}<span class="b">
         <span class="l1"><span class="who">${esc(m.from.name || m.from.address)}</span><span class="t">${esc(ago(m.receivedAt))}</span></span>
         <span class="subj">${esc(m.subject)}</span><span class="sum">${esc(m.summary)}</span><span class="chips">${chipsFor(m)}</span></span></button>`).join('')}</div>`
       : `<div class="empty">${box === 'open' ? 'Nothing to answer. New IPFX emails appear here with a draft reply.' : 'Answered and archived emails appear here.'}</div>`}
@@ -334,21 +373,21 @@
       const newFb = fb?.counts?.new ?? 0, halted = !!o.platform?.trading_halted;
       const waiting = ib?.counts?.open || 0; if (ib) badge(waiting);
       const att = [];
-      if (halted) att.push(['Trading is paused for everyone', o.platform.halted_reason || 'Platform halt is on', '/admin.html', 'bad']);
-      if (waiting) att.push([`${waiting} email${waiting === 1 ? '' : 's'} to answer`, 'Drafts are ready in the Inbox', '#inbox', '']);
-      if (requested) att.push([`${requested} payout request${requested === 1 ? '' : 's'} waiting`, 'Approve or void each request', '/admin.html', '']);
-      if (noGo) att.push([`${noGo} trader${noGo === 1 ? '' : 's'} flagged risk no-go`, 'Review before any book change', '/admin.html', '']);
-      if (newFb) att.push([`${newFb} new feedback message${newFb === 1 ? '' : 's'}`, 'From the website', '/team-feedback.html', '']);
+      if (halted) att.push(['Trading is paused for everyone', o.platform.halted_reason || 'Platform halt is on', '/admin.html', 'bad', 'pause', 'red']);
+      if (waiting) att.push([`${waiting} email${waiting === 1 ? '' : 's'} to answer`, 'Drafts are ready in the Inbox', '#inbox', '', 'mail', 'blue']);
+      if (requested) att.push([`${requested} payout request${requested === 1 ? '' : 's'} waiting`, 'Approve or void each request', '/admin.html', '', 'money', 'green']);
+      if (noGo) att.push([`${noGo} trader${noGo === 1 ? '' : 's'} flagged risk no-go`, 'Review before any book change', '/admin.html', '', 'warn', 'red']);
+      if (newFb) att.push([`${newFb} new feedback message${newFb === 1 ? '' : 's'}`, 'From the website', '/team-feedback.html', '', 'chat', 'violet']);
       main.innerHTML = `<div class="grid">
-          <div class="stat"><div class="k">Traders</div><div class="v">${num(f.accounts_total ?? traders.length)}</div><div class="s">${num(f.active ?? 0)} active · ${num(inProfit)} in profit</div></div>
-          <div class="stat"><div class="k">Net trader P&amp;L</div><div class="v ${Number(f.net_trader_pnl) < 0 ? 'bad' : 'good'}">${usd(f.net_trader_pnl || 0)}</div><div class="s">${Number(f.net_trader_pnl) < 0 ? 'Traders behind the firm' : 'Traders ahead of the firm'}</div></div>
-          <div class="stat"><div class="k">Owed to traders</div><div class="v">${usd(f.payout_liability || 0)}</div><div class="s">${usd(f.total_paid || 0)} paid to date</div></div>
-          <div class="stat"><div class="k">Emails to answer</div><div class="v">${ib ? num(waiting) : '—'}</div><div class="s">${ib ? 'in the Inbox' : 'Inbox not reachable'}</div></div>
+          <div class="stat c-blue"><div class="k">Traders</div><div class="v">${num(f.accounts_total ?? traders.length)}</div><div class="s">${num(f.active ?? 0)} active · ${num(inProfit)} in profit</div></div>
+          <div class="stat ${Number(f.net_trader_pnl) < 0 ? 'c-red' : 'c-green'}"><div class="k">Net trader P&amp;L</div><div class="v ${Number(f.net_trader_pnl) < 0 ? 'bad' : 'good'}">${usd(f.net_trader_pnl || 0)}</div><div class="s">${Number(f.net_trader_pnl) < 0 ? 'Traders behind the firm' : 'Traders ahead of the firm'}</div></div>
+          <div class="stat c-amber"><div class="k">Owed to traders</div><div class="v">${usd(f.payout_liability || 0)}</div><div class="s">${usd(f.total_paid || 0)} paid to date</div></div>
+          <div class="stat c-violet"><div class="k">Emails to answer</div><div class="v">${ib ? num(waiting) : '—'}</div><div class="s">${ib ? 'in the Inbox' : 'Inbox not reachable'}</div></div>
         </div>
         <div class="h2">Needs you</div>
-        <div class="list">${att.length ? att.map(([t, s, href, cls]) => `<a class="row2" href="${href}"><span><span class="${cls}" style="font-weight:600">${esc(t)}</span><br><span class="note" style="margin:0">${esc(s)}</span></span></a>`).join('') : '<div class="row2"><span class="good" style="font-weight:600">Nothing needs you right now</span></div>'}</div>
+        <div class="list">${att.length ? att.map(([t, s, href, cls, icon, col]) => `<a class="row2 ico" href="${href}">${ic(icon, col)}<span class="grow"><span class="${cls}" style="font-weight:600">${esc(t)}</span><br><span class="note" style="margin:0">${esc(s)}</span></span></a>`).join('') : '<div class="row2"><span class="good" style="font-weight:600">Nothing needs you right now</span></div>'}</div>
         <div class="h2">Safety switches</div>
-        <div class="list"><div class="row2"><span>Trading</span><span class="r ${halted ? 'bad' : 'good'}">${halted ? 'Paused' : 'Running'}</span></div></div>
+        <div class="list"><div class="row2 ico">${ic(halted ? 'pause' : 'check', halted ? 'red' : 'green')}<span class="grow">Trading</span><span class="pill ${halted ? 'red' : 'green'}">${halted ? 'Paused' : 'Running'}</span></div></div>
         <p class="note">Updated ${esc(ukFmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()))} UK time.</p>`;
     };
     $('refresh').onclick = () => load().catch((x) => toast(x.message, true));
@@ -363,7 +402,7 @@
     const tone = (v) => v == null ? '' : v > 0.05 ? 'good' : v < -0.05 ? 'bad' : '';
     const when = (s) => ukFmt({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(s * 1000);
     const titles = (d) => d.videos.map((v) => esc(v.title || 'Video')).join(' + ');
-    const metric = (label, m) => `<div class="m"><div class="k">${label}</div>${!m ? '<div class="v dim">—</div><div class="s">not counted yet</div>'
+    const metric = (label, m, col) => `<div class="m ${col}"><div class="k">${label}</div>${!m ? '<div class="v dim">—</div><div class="s">not counted yet</div>'
       : m.base == null ? `<div class="v">${num(m.after)}</div><div class="s">too new to compare</div>`
       : `<div class="v ${tone(m.lift)}">${sign(m.lift)}</div><div class="s">${num(m.after)} vs usual ${m.base}</div>`}</div>`;
     const load = async () => {
@@ -379,7 +418,7 @@
       const post = (d, star) => `<div class="post${star ? ' star' : ''}">
           <div class="ph"><span class="pt">${esc(when(d.start))}</span>${d.counting ? `<span class="chip blue">live · ${d.hours} h</span>` : d.spike ? '<span class="chip green">spike</span>' : ''}${star ? '<span class="chip gold">★ top</span>' : ''}</div>
           <div class="pv">${titles(d)}</div>${d.videos.length > 1 ? `<div class="s">${d.videos.length} videos posted together share these numbers</div>` : ''}
-          <div class="mg">${metric('Sign-ups', d.signups)}${metric('First trades', d.firstTrades)}${metric('TikTok visits', d.fromTikTok)}${metric('Challenges', d.challenges)}</div>${q(d)}</div>`;
+          <div class="mg">${metric('Sign-ups', d.signups, 'blue')}${metric('First trades', d.firstTrades, 'green')}${metric('TikTok visits', d.fromTikTok, 'pink')}${metric('Challenges', d.challenges, 'amber')}</div>${q(d)}</div>`;
       main.innerHTML = (best.length ? `<div class="h2" style="margin-top:6px">Best posts</div>${best.map((d, i) => `<div class="best"><div class="bk">${i === 0 ? '★ Best post so far' : '★ Also worked'}</div><div class="bt">${titles(d)}</div>
             <div class="bn"><span class="${tone(d.signups.lift)}">${sign(d.signups.lift)}</span><small>sign-ups</small></div>
             <div class="bs">${num(d.signups.after)} vs usual ${d.signups.base} · <span class="${tone(d.firstTrades.lift)}">${sign(d.firstTrades.lift)} first trades</span>${d.fromTikTok?.lift != null ? ` · <span class="${tone(d.fromTikTok.lift)}">${sign(d.fromTikTok.lift)} TikTok visits</span>` : ''}</div>
@@ -407,10 +446,10 @@
       const people = (d[list] || []).slice(0, 40);
       main.innerHTML = `<div class="h2" style="margin-top:6px">${esc(new Date(d.month + '-01T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }))}</div>
         <div class="grid">
-          <div class="stat"><div class="k">Joined</div><div class="v">${num(d.joined.length)}</div><div class="s">new sign-ups</div></div>
-          <div class="stat"><div class="k">Active now</div><div class="v">${num(sum('active'))}</div><div class="s">${num(sum('noTrades'))} not traded yet</div></div>
-          <div class="stat"><div class="k">Passed</div><div class="v good">${num(d.passed.length)}</div><div class="s">a stage passed</div></div>
-          <div class="stat"><div class="k">Failed</div><div class="v bad">${num(d.failed.length)}</div><div class="s">loss limits hit</div></div>
+          <div class="stat c-blue"><div class="k">Joined</div><div class="v">${num(d.joined.length)}</div><div class="s">new sign-ups</div></div>
+          <div class="stat c-cyan"><div class="k">Active now</div><div class="v">${num(sum('active'))}</div><div class="s">${num(sum('noTrades'))} not traded yet</div></div>
+          <div class="stat c-green"><div class="k">Passed</div><div class="v good">${num(d.passed.length)}</div><div class="s">a stage passed</div></div>
+          <div class="stat c-red"><div class="k">Failed</div><div class="v bad">${num(d.failed.length)}</div><div class="s">loss limits hit</div></div>
         </div>
         <div class="h2">Right now</div>
         <div class="list">
@@ -437,22 +476,23 @@
   // ---------- More ----------
   async function More() {
     header({ title: 'More' });
-    const pages = [['Traders', '/workspace/traders.html'], ['Queues (ID checks, payouts)', '/workspace/queues.html'], ['Stages (full tables)', '/workspace/stages.html'], ['Books', '/workspace/books.html'],
-      ['Treasury', '/workspace/treasury.html'], ['Costs', '/workspace/costs.html'], ['Flip test', '/workspace/flip.html'], ['Videos', '/workspace/videos.html'], ['Settings', '/workspace/settings.html'], ['Admin', '/admin.html']];
+    const pages = [['Traders', '/workspace/traders.html', 'people', 'blue'], ['Queues (ID checks, payouts)', '/workspace/queues.html', 'queue', 'amber'], ['Stages (full tables)', '/workspace/stages.html', 'stages', 'green'],
+      ['Videos', '/workspace/videos.html', 'play', 'pink'], ['Books', '/workspace/books.html', 'book', 'indigo'], ['Treasury', '/workspace/treasury.html', 'money', 'teal'], ['Costs', '/workspace/costs.html', 'receipt', 'red'],
+      ['Flip test', '/workspace/flip.html', 'flip', 'violet'], ['Settings', '/workspace/settings.html', 'gear', 'grey'], ['Admin', '/admin.html', 'shield', 'slate']];
     main.innerHTML = `<div class="h2" style="margin-top:6px">Notifications</div><div class="list" id="notif"><div class="row2"><span>Checking…</span></div></div>
       <div class="h2">Full workspace</div>
-      <div class="list">${pages.map(([l, h]) => `<a class="row2" href="${h}"><span>${esc(l)}</span></a>`).join('')}</div>
+      <div class="list">${pages.map(([l, h, i, c]) => `<a class="row2 ico" href="${h}">${ic(i, c)}<span class="grow">${esc(l)}</span></a>`).join('')}</div>
       <p class="note">These open the full desktop pages. Tap the blue IPFX Team button at the bottom to come back.</p>
       <div class="h2">Inbox server</div><div class="list" id="health"><div class="row2"><span>Checking…</span></div></div>
-      <div class="h2">Account</div><div class="list"><div class="row2"><span id="who">${esc(session?.user?.email || '')}</span></div><button class="row2 cell" type="button" id="signout" style="color:var(--red)"><span>Sign out</span></button></div>
+      <div class="h2">Account</div><div class="list"><div class="row2 ico">${ic('user', 'blue')}<span class="grow" id="who">${esc(session?.user?.email || '')}</span></div><button class="row2 cell ico" type="button" id="signout" style="color:var(--red)">${ic('out', 'red')}<span class="grow">Sign out</span></button></div>
       ${!standalone ? '<div class="h2">Install</div><div class="install">In Safari, tap Share, then <b>Add to Home Screen</b>. IPFX Team then opens full screen with its own icon.</div>' : ''}`;
     $('signout').onclick = async () => { if (!confirm('Sign out of IPFX Team?')) return; await sb.auth.signOut(); location.replace('/'); };
     Notifications().catch((e) => { const b = $('notif'); if (b) b.innerHTML = `<div class="row2"><span class="bad">${esc(e.message || 'Notifications could not be set up')}</span></div>`; });
     hub('/inbox/health').then((h) => {
-      $('health').innerHTML = `<div class="row2"><span>Receiving email</span><span class="r good">On</span></div>
-        <div class="row2"><span>Claude drafts</span><span class="r ${h.claude ? 'good' : 'bad'}">${h.claude ? 'On' : 'Key not added'}</span></div>
-        <div class="row2"><span>Sending (Amazon SES)</span><span class="r ${h.ses ? 'good' : 'bad'}">${h.ses ? 'On' : 'Off'}</span></div>
-        <div class="row2"><span>Emails stored</span><span class="r">${num(h.total)}</span></div>`;
+      $('health').innerHTML = `<div class="row2 ico">${ic('inbox', 'blue')}<span class="grow">Receiving email</span><span class="pill green">On</span></div>
+        <div class="row2 ico">${ic('chat', 'violet')}<span class="grow">Claude drafts</span><span class="pill ${h.claude ? 'green' : 'red'}">${h.claude ? 'On' : 'Key not added'}</span></div>
+        <div class="row2 ico">${ic('mail', 'teal')}<span class="grow">Sending (Amazon SES)</span><span class="pill ${h.ses ? 'green' : 'red'}">${h.ses ? 'On' : 'Off'}</span></div>
+        <div class="row2 ico">${ic('server', 'grey')}<span class="grow">Emails stored</span><span class="r">${num(h.total)}</span></div>`;
     }).catch(() => { $('health').innerHTML = '<div class="row2"><span class="bad">Inbox server not reachable</span></div>'; });
   }
 
@@ -474,10 +514,10 @@
     const label = ios ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer';
     const draw = (msg = '') => {
       const perm = Notification.permission, on = !!sub && perm === 'granted';
-      box.innerHTML = `<div class="row2"><span>Notifications on this ${label === 'Computer' ? 'computer' : 'phone'}</span><span class="r ${on ? 'good' : perm === 'denied' ? 'bad' : ''}">${on ? 'On' : perm === 'denied' ? 'Blocked' : 'Off'}</span></div>`
+      box.innerHTML = `<div class="row2 ico">${ic('bell', 'red')}<span class="grow">Notifications on this ${label === 'Computer' ? 'computer' : 'phone'}</span><span class="r ${on ? 'good' : perm === 'denied' ? 'bad' : ''}">${on ? 'On' : perm === 'denied' ? 'Blocked' : 'Off'}</span></div>`
         + (perm === 'denied' ? row(`Notifications are blocked for IPFX Team. Turn them on in ${ios ? 'Settings, Notifications, IPFX Team' : 'your browser or phone settings'}, then come back.`)
-          : on ? `<button class="row2 cell" type="button" id="nTest"><span>Send a test notification</span></button><button class="row2 cell" type="button" id="nOff"><span style="color:var(--red)">Turn off on this ${label === 'Computer' ? 'computer' : 'phone'}</span></button>`
-            : `<button class="row2 cell" type="button" id="nOn"><span style="color:#5b8cff;font-weight:650">Turn on notifications</span></button>`)
+          : on ? `<button class="row2 cell ico" type="button" id="nTest">${ic('send', 'blue')}<span class="grow">Send a test notification</span></button><button class="row2 cell ico" type="button" id="nOff">${ic('bell', 'grey')}<span class="grow" style="color:var(--red)">Turn off on this ${label === 'Computer' ? 'computer' : 'phone'}</span></button>`
+            : `<button class="row2 cell ico" type="button" id="nOn">${ic('bell', 'blue')}<span class="grow" style="color:#5b8cff;font-weight:650">Turn on notifications</span></button>`)
         + row('Passes, funded accounts, payouts, new and adapted videos, problems with the system, and the 07:00 summary. Tapping one opens the right page.', 'note')
         + (msg ? row(esc(msg), 'note') : '');
       if ($('nOn')) $('nOn').onclick = async () => {

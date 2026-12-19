@@ -206,6 +206,47 @@ a{color:var(--blue)}a.row2{color:var(--fg)}
 .mg .s{font-family:var(--mono);font-size:11px;color:var(--fg3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .post .q{font-size:12.5px;color:var(--fg2);margin-top:10px}
 .post .q b{color:var(--fg);font-family:var(--mono);font-weight:600}.post .q span{color:var(--fg3)}
+/* colour coding: every kind of thing keeps one colour (icons, stat cards, tabs, avatars) */
+.blue{--c:59,130,246}.green{--c:16,185,129}.amber{--c:245,158,11}.red{--c:239,68,68}.violet{--c:139,92,246}.pink{--c:236,72,153}
+.cyan{--c:6,182,212}.teal{--c:20,184,166}.indigo{--c:99,102,241}.grey{--c:113,113,122}.slate{--c:100,116,139}
+.ic{flex:none;width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:rgb(var(--c));color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.ic svg{width:18px;height:18px}
+.ic.big{width:34px;height:34px;border-radius:9px;margin-right:10px}.ic.big svg{width:20px;height:20px}
+.row2.ico{justify-content:flex-start;gap:12px;padding-top:10px;padding-bottom:10px}
+.row2.ico .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pill{flex:none;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(var(--c),.16);color:rgb(var(--c))}
+/* stat cards: tinted with their colour */
+.stat[class*=c-]{background:linear-gradient(155deg,rgba(var(--c),.2),rgba(var(--c),.04) 55%,#111114);border-color:rgba(var(--c),.32)}
+.stat[class*=c-] .k{color:rgb(var(--c))}
+.stat.c-blue{--c:59,130,246}.stat.c-green{--c:16,185,129}.stat.c-amber{--c:245,158,11}.stat.c-red{--c:239,68,68}.stat.c-violet{--c:139,92,246}.stat.c-cyan{--c:6,182,212}
+/* inbox avatars */
+.av{flex:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:#fff;background:rgb(var(--c));box-shadow:0 0 0 3px rgba(var(--c),.22);margin-top:2px}
+.av.grey{background:#3f3f46;box-shadow:none;color:#d4d4d8}
+.chip.violet,.chip.pink,.chip.cyan,.chip.indigo,.chip.teal{background:rgba(var(--c),.16);color:rgb(var(--c))}
+.chip.indigo{color:#a5b4fc}.chip.violet{color:#c4b5fd}
+/* each section has its own colour: header icon, tab, segmented control */
+body{--accent:59,130,246}
+body[data-tab=today]{--accent:139,92,246}body[data-tab=results]{--accent:16,185,129}body[data-tab=stages]{--accent:245,158,11}body[data-tab=more]{--accent:6,182,212}
+.top .row{gap:0}
+.top{border-bottom:1px solid transparent}
+.top::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,rgb(var(--accent)),rgba(var(--accent),0) 70%);opacity:.9}
+.top.sub::after{opacity:.5}
+.tabbar a .ti{display:flex;align-items:center;justify-content:center;width:54px;height:30px;border-radius:999px;transition:background .15s}
+.tabbar a[data-tab=inbox]{--t:59,130,246}.tabbar a[data-tab=today]{--t:139,92,246}.tabbar a[data-tab=results]{--t:16,185,129}.tabbar a[data-tab=stages]{--t:245,158,11}.tabbar a[data-tab=more]{--t:6,182,212}
+.tabbar a{color:#7a7f89}
+.tabbar a svg{color:rgba(var(--t),.75)}
+.tabbar a[aria-current=page]{color:rgb(var(--t))}
+.tabbar a[aria-current=page] .ti{background:rgba(var(--t),.18)}
+.tabbar a[aria-current=page] svg{color:rgb(var(--t))}
+.seg button[aria-selected=true]{background:rgba(var(--accent),.18);color:rgb(var(--accent));box-shadow:inset 0 0 0 1px rgba(var(--accent),.45)}
+.h2{color:#8b909a}
+.h2::before{content:'';display:inline-block;width:6px;height:6px;border-radius:2px;background:rgb(var(--accent));margin-right:8px;vertical-align:1px}
+.btn.primary{background:rgb(var(--accent));border-color:rgb(var(--accent))}
+body[data-tab=inbox] .btn.primary{background:#2563eb;border-color:#2563eb}
+/* results metric colours */
+.mg .m{border-top:2px solid rgba(var(--c),.8)}
+.mg .m .k{color:rgb(var(--c))}
+.best{background:linear-gradient(150deg,rgba(245,158,11,.14),rgba(16,185,129,.06) 60%,#111114);border-color:rgba(245,158,11,.35)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
@@ -214,11 +255,11 @@ a{color:var(--blue)}a.row2{color:var(--fg)}
 <main id="main"><div class="working"><div class="spin"></div>Opening…</div></main>
 <div id="bar"></div>
 <nav class="tabbar" aria-label="Sections">
-  <a href="#inbox" data-tab="inbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg>Inbox<span class="badge hide" id="badgeInbox"></span></a>
-  <a href="#today" data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 13h7V4H4zM13 20h7v-9h-7zM4 20h7v-4H4zM13 4v5h7V4z"/></svg>Today</a>
-  <a href="#results" data-tab="results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg>Results</a>
-  <a href="#stages" data-tab="stages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 19h4v-5H4zM10 19h4V9h-4zM16 19h4V4h-4z"/></svg>Stages</a>
-  <a href="#more" data-tab="more"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>More</a>
+  <a href="#inbox" data-tab="inbox"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg></span>Inbox<span class="badge hide" id="badgeInbox"></span></a>
+  <a href="#today" data-tab="today"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 13h7V4H4zM13 20h7v-9h-7zM4 20h7v-4H4zM13 4v5h7V4z"/></svg></span>Today</a>
+  <a href="#results" data-tab="results"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg></span>Results</a>
+  <a href="#stages" data-tab="stages"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 19h4v-5H4zM10 19h4V9h-4zM16 19h4V4h-4z"/></svg></span>Stages</a>
+  <a href="#more" data-tab="more"><span class="ti"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg></span>More</a>
 </nav>
-<script src="/team-app/app.js?v=20261219n"></script>
+<script src="/team-app/app.js?v=20261219o"></script>
 </body></html>
