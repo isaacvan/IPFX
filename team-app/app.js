@@ -439,19 +439,73 @@
     header({ title: 'More' });
     const pages = [['Traders', '/workspace/traders.html'], ['Queues (ID checks, payouts)', '/workspace/queues.html'], ['Stages (full tables)', '/workspace/stages.html'], ['Books', '/workspace/books.html'],
       ['Treasury', '/workspace/treasury.html'], ['Costs', '/workspace/costs.html'], ['Flip test', '/workspace/flip.html'], ['Videos', '/workspace/videos.html'], ['Settings', '/workspace/settings.html'], ['Admin', '/admin.html']];
-    main.innerHTML = `<div class="h2" style="margin-top:6px">Full workspace</div>
+    main.innerHTML = `<div class="h2" style="margin-top:6px">Notifications</div><div class="list" id="notif"><div class="row2"><span>Checking…</span></div></div>
+      <div class="h2">Full workspace</div>
       <div class="list">${pages.map(([l, h]) => `<a class="row2" href="${h}"><span>${esc(l)}</span></a>`).join('')}</div>
       <p class="note">These open the full desktop pages. Tap the blue IPFX Team button at the bottom to come back.</p>
       <div class="h2">Inbox server</div><div class="list" id="health"><div class="row2"><span>Checking…</span></div></div>
       <div class="h2">Account</div><div class="list"><div class="row2"><span id="who">${esc(session?.user?.email || '')}</span></div><button class="row2 cell" type="button" id="signout" style="color:var(--red)"><span>Sign out</span></button></div>
       ${!standalone ? '<div class="h2">Install</div><div class="install">In Safari, tap Share, then <b>Add to Home Screen</b>. IPFX Team then opens full screen with its own icon.</div>' : ''}`;
     $('signout').onclick = async () => { if (!confirm('Sign out of IPFX Team?')) return; await sb.auth.signOut(); location.replace('/'); };
+    Notifications().catch((e) => { const b = $('notif'); if (b) b.innerHTML = `<div class="row2"><span class="bad">${esc(e.message || 'Notifications could not be set up')}</span></div>`; });
     hub('/inbox/health').then((h) => {
       $('health').innerHTML = `<div class="row2"><span>Receiving email</span><span class="r good">On</span></div>
         <div class="row2"><span>Claude drafts</span><span class="r ${h.claude ? 'good' : 'bad'}">${h.claude ? 'On' : 'Key not added'}</span></div>
         <div class="row2"><span>Sending (Amazon SES)</span><span class="r ${h.ses ? 'good' : 'bad'}">${h.ses ? 'On' : 'Off'}</span></div>
         <div class="row2"><span>Emails stored</span><span class="r">${num(h.total)}</span></div>`;
     }).catch(() => { $('health').innerHTML = '<div class="row2"><span class="bad">Inbox server not reachable</span></div>'; });
+  }
+
+  // ---------- phone notifications (Oracle hub /team/push/*, hub/webpush.mjs; shown by team-app/sw.js) ----------
+  async function Notifications() {
+    const box = $('notif'); if (!box) return;
+    const row = (t, cls = '') => `<div class="row2"><span class="${cls}">${t}</span></div>`;
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      box.innerHTML = ios && !standalone ? row('First add IPFX Team to your Home Screen (in Safari: Share, then <b>Add to Home Screen</b>), then open it from there and come back here.')
+        : row('This browser cannot show notifications. On iPhone you need iOS 16.4 or later and IPFX Team on your Home Screen.');
+      return;
+    }
+    const reg = await navigator.serviceWorker.register('/team-app/sw.js', { scope: '/team-app/' });
+    await navigator.serviceWorker.ready;
+    const { publicKey } = await hub('/team/push/key');
+    const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    const label = ios ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer';
+    const draw = (msg = '') => {
+      const perm = Notification.permission, on = !!sub && perm === 'granted';
+      box.innerHTML = `<div class="row2"><span>Notifications on this ${label === 'Computer' ? 'computer' : 'phone'}</span><span class="r ${on ? 'good' : perm === 'denied' ? 'bad' : ''}">${on ? 'On' : perm === 'denied' ? 'Blocked' : 'Off'}</span></div>`
+        + (perm === 'denied' ? row(`Notifications are blocked for IPFX Team. Turn them on in ${ios ? 'Settings, Notifications, IPFX Team' : 'your browser or phone settings'}, then come back.`)
+          : on ? `<button class="row2 cell" type="button" id="nTest"><span>Send a test notification</span></button><button class="row2 cell" type="button" id="nOff"><span style="color:var(--red)">Turn off on this ${label === 'Computer' ? 'computer' : 'phone'}</span></button>`
+            : `<button class="row2 cell" type="button" id="nOn"><span style="color:#5b8cff;font-weight:650">Turn on notifications</span></button>`)
+        + row('Passes, funded accounts, payouts, new and adapted videos, problems with the system, and the 07:00 summary. Tapping one opens the right page.', 'note')
+        + (msg ? row(esc(msg), 'note') : '');
+      if ($('nOn')) $('nOn').onclick = async () => {
+        // the permission question has to come straight from the tap (iPhone), so nothing is awaited before it
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') return draw();
+        try {
+          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+          await hub('/team/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON(), label }) });
+          const t = await hub('/team/push/test', { method: 'POST', body: '{}' });
+          draw(t.sent ? 'Done. A test notification is on its way.' : 'Turned on, but the test did not arrive at the push service. Tap Send a test notification.');
+        } catch (e) { draw('Could not turn on: ' + (e.message || e)); }
+      };
+      if ($('nTest')) $('nTest').onclick = async () => {
+        try { await hub('/team/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON(), label }) });
+          const t = await hub('/team/push/test', { method: 'POST', body: '{}' });
+          draw(t.sent ? 'Sent. It should appear in a few seconds.' : 'The push service did not accept it. Turn notifications off and on again.');
+        } catch (e) { draw('Not sent: ' + (e.message || e)); }
+      };
+      if ($('nOff')) $('nOff').onclick = async () => {
+        try { await hub('/team/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); } catch { /* removed on this phone anyway */ }
+        try { await sub.unsubscribe(); } catch { /* already gone */ }
+        sub = null; draw('Turned off on this ' + (label === 'Computer' ? 'computer.' : 'phone.'));
+      };
+    };
+    // keep the server's list in step with this phone (it may have been renewed by the system)
+    if (sub && Notification.permission === 'granted') hub('/team/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON(), label }) }).catch(() => {});
+    draw();
   }
 
   // ---------- local layout check only (http://127.0.0.1 with ?demo): sample data, no network ----------
@@ -483,6 +537,7 @@
         now: { today: 31, last7d: 233, tradersToday: 118, tradesToday: 1460, tradersLast7d: 402 }, waiting: { idPendingPassed: 1, payoutsPending: 0 } };
       if (path.startsWith('/team/videos/impact')) return /[?&]empty\b/.test(location.search) ? { ok: true, drops: [], best: [], videos: [] } : {"ok":true,"drops":[{"start":1797623256,"hours":5,"counting":true,"cutByNext":false,"baseDays":7,"enoughBase":true,"videos":[{"id":"d","title":"Why most traders fail","postedAt":1797623256}],"signups":{"after":2,"base":3.6,"lift":-1.6,"x":0.6},"challenges":{"after":2,"base":2.4,"lift":-0.4,"x":0.8},"firstTrades":{"after":0,"base":2,"lift":-2,"x":0},"visits":{"after":120,"base":146.8,"lift":-26.8,"x":0.8},"fromTikTok":{"after":24,"base":25,"lift":-1,"x":1},"first6":{"signups":2,"base":3.6},"spike":false,"score":-5.6,"quality":{"after":{"n":2,"challengePct":100,"tradedPct":0,"returnedPct":0},"base":{"n":25,"challengePct":68,"tradedPct":60,"returnedPct":28}}},{"start":1797457656,"hours":24,"counting":false,"cutByNext":false,"baseDays":7,"enoughBase":true,"videos":[{"id":"c","title":"Gold in 30 seconds","postedAt":1797457656}],"signups":{"after":20,"base":15.6,"lift":4.4,"x":1.3},"challenges":{"after":10,"base":9.3,"lift":0.7,"x":1.1},"firstTrades":{"after":9,"base":7,"lift":2,"x":1.3},"visits":{"after":609,"base":609.3,"lift":-0.3,"x":1},"fromTikTok":{"after":106,"base":109.5,"lift":-3.5,"x":1},"first6":{"signups":7,"base":4},"spike":false,"score":8.4,"quality":{"after":{"n":20,"challengePct":50,"tradedPct":45,"returnedPct":25},"base":{"n":109,"challengePct":60,"tradedPct":46,"returnedPct":34}}},{"start":1797284856,"hours":24,"counting":false,"cutByNext":false,"baseDays":7,"enoughBase":true,"videos":[{"id":"a","title":"Know the rules","postedAt":1797284856},{"id":"b","title":"Stage 2 explained","postedAt":1797286656}],"signups":{"after":31,"base":15.7,"lift":15.3,"x":2},"challenges":{"after":24,"base":9,"lift":15,"x":2.7},"firstTrades":{"after":24,"base":7.3,"lift":16.7,"x":3.3},"visits":{"after":613,"base":609,"lift":4,"x":1},"fromTikTok":{"after":106,"base":110.4,"lift":-4.4,"x":1},"first6":{"signups":12,"base":3.4},"spike":true,"score":48.7,"quality":{"after":{"n":31,"challengePct":77,"tradedPct":74,"returnedPct":71},"base":{"n":110,"challengePct":57,"tradedPct":47,"returnedPct":32}}}],"best":[1797284856,1797457656],"videos":[{"id":"d","title":"Why most traders fail","postedAt":1797623256,"drop":1797623256,"shared":1,"best":false,"spike":false},{"id":"c","title":"Gold in 30 seconds","postedAt":1797457656,"drop":1797457656,"shared":1,"best":true,"spike":false},{"id":"b","title":"Stage 2 explained","postedAt":1797286656,"drop":1797284856,"shared":2,"best":true,"spike":true},{"id":"a","title":"Know the rules","postedAt":1797284856,"drop":1797284856,"shared":2,"best":true,"spike":true}],"generatedAt":1797641256};
       if (path.startsWith('/inbox/health')) return { ok: true, total: 4, claude: true, ses: true };
+      if (path.startsWith('/team/push/key')) return { ok: true, publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', devices: 0 };
       return { ok: true };
     };
     edge = async () => ({ ok: true, firm: { accounts_total: 2492, active: 1842, net_trader_pnl: -183420.5, payout_liability: 0, total_paid: 0 }, traders: [], payouts: [], platform: { trading_halted: false }, counts: { new: 2 } });

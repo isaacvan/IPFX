@@ -16,6 +16,7 @@ import { Visits } from './visits.mjs';
 import { PriceFeed } from './price-feed.mjs';
 import { FlipBook } from './flip-book.mjs';
 import { ContentQueue } from './content.mjs';
+import { WebPush } from './webpush.mjs';
 import { statSync, createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,8 +76,13 @@ let lastIngestAt = 0;
 const news = new News({ path: join(STATE_DIR, 'news.json'), log, save: (events) => rpc('news_hub_save', { p_events: events }) });
 const copier = new Copier({ quotes, rpc, log, news, risk });
 // Flipped book paper test (12 Dec 2026): the same trade events, flipped on paper (and on a TradeLocker demo account once a login is set).
+// Phone notifications in the IPFX Team app (19 Dec 2026). Everything that goes to ntfy also goes here.
+const webpush = new WebPush({ stateDir: STATE_DIR, log });
+try { webpush.load(); } catch (e) { log('webpush load failed', String(e.message || e)); }
 const content = new ContentQueue({ dir: env.CONTENT_DIR || '/var/lib/ipfx-content', stateDir: STATE_DIR, secret: SECRET, log,
-  push: (title, body, priority, tags) => { const topic = env.NTFY_TOPIC || flipBook.env.NTFY_TOPIC; if (!topic) return null;
+  push: (title, body, priority, tags) => {
+    webpush.send({ title, body, url: '/workspace/videos.html' }).catch(() => {});
+    const topic = env.NTFY_TOPIC || flipBook.env.NTFY_TOPIC; if (!topic) return null;
     return fetch('https://ntfy.sh/' + topic, { method: 'POST', headers: { Title: title, Priority: priority, Tags: tags }, body, signal: AbortSignal.timeout(10_000) }); } });
 const visits = new Visits({ stateDir: STATE_DIR });
 setInterval(() => visits.save(), 60_000).unref();
@@ -169,7 +175,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), content: content.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
+      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), content: content.summary(), webpush: webpush.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
     }
     // Public chart history for IPFX Markets (same answer format as the chart-candles Edge Function, which stays as the fallback).
     if (req.method === 'GET' && req.url.startsWith('/candles?')) {
@@ -204,6 +210,28 @@ const server = http.createServer(async (req, res) => {
     }
     // Video queue for TikTok (workspace/videos.html; hub/content.mjs). Listing and decisions need the team sign-in; the video
     // files are served with short-lived signed links (a <video> tag cannot send the sign-in).
+    // IPFX Team app notifications: the app turns them on for this phone (team sign-in rules), and can send itself a test.
+    if (req.url === '/team/push/key') {
+      const a = await teamAccess(req, res); if (!a) return;
+      return a.reply(200, { ok: true, publicKey: webpush.publicKey, devices: webpush.devices(a.uid).length });
+    }
+    if (req.url === '/team/push/subscribe' || req.url === '/team/push/unsubscribe' || req.url === '/team/push/test') {
+      const a = await teamAccess(req, res, ['POST']); if (!a) return;
+      let b = {}; try { b = JSON.parse(await readBody(req, 8 * 1024) || '{}'); } catch { return a.reply(400, { ok: false, error: 'bad_body' }); }
+      if (req.url.endsWith('/subscribe')) { const r = webpush.subscribe(a.uid, b.subscription, b.label); return a.reply(r.ok ? 200 : 400, r); }
+      if (req.url.endsWith('/unsubscribe')) return a.reply(200, webpush.unsubscribe(a.uid, String(b.endpoint || '')));
+      const r = await webpush.send({ title: 'IPFX Team notifications are on', body: 'Passes, funded accounts, payouts, new videos, problems and the 07:00 summary will arrive here.', url: '/team-app/' }, { uid: a.uid });
+      return a.reply(200, { ok: true, ...r });
+    }
+    // The watchdog's alerts (problems, business news, the 07:00 summary): on this machine only, with the hub secret.
+    if (req.method === 'POST' && req.url === '/internal/push') {
+      const local = !req.headers['x-forwarded-for'] && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+      if (!local || !secretOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) return send(res, 403, { ok: false });
+      let b = {}; try { b = JSON.parse(await readBody(req, 8 * 1024) || '{}'); } catch { return send(res, 400, { ok: false }); }
+      const url = /^\/[A-Za-z0-9/_.#-]{0,80}$/.test(b.url || '') ? b.url : '/team-app/';
+      const r = await webpush.send({ title: b.title, body: b.body, url, tag: typeof b.tag === 'string' ? b.tag.slice(0, 40) : undefined, urgent: b.priority === 'high' || b.priority === 'urgent' });
+      return send(res, 200, { ok: true, ...r });
+    }
     if (req.url === '/team/content' && (req.method === 'GET' || req.method === 'OPTIONS')) {
       const a = await teamAccess(req, res); if (!a) return;
       return a.reply(200, { ok: true, ...content.list() });

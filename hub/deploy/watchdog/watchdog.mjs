@@ -13,7 +13,9 @@ const TOPIC = ENV.NTFY_TOPIC, URL_ = ENV.SUPABASE_URL, KEY = ENV.SUPABASE_ANON_K
 const timeout = (ms) => AbortSignal.timeout(ms);
 const load = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return { bad: 0, alertedAt: 0 }; } };
 const save = (s) => { fs.mkdirSync('/var/lib/ipfx-watchdog', { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(s)); };
-async function push(title, message, priority = 'high', tags = null) {
+async function push(title, message, priority = 'high', tags = null, url = '/team-app/#today') {
+  // IPFX Team app notifications (19 Dec 2026), sent by the hub; ntfy stays as the backup when the hub itself is down
+  if (ENV.HUB_SECRET) try { await fetch('http://127.0.0.1:' + (ENV.PORT || 8080) + '/internal/push', { method: 'POST', headers: { Authorization: 'Bearer ' + ENV.HUB_SECRET, 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body: message, priority, url }), signal: timeout(10000) }); } catch { /* hub down: ntfy below */ }
   if (!TOPIC) return;
   try { await fetch('https://ntfy.sh/' + TOPIC, { method: 'POST', headers: { Title: title, Priority: priority, Tags: tags ?? (priority === 'high' ? 'warning' : 'white_check_mark') }, body: message, signal: timeout(10000) }); } catch { /* the next run tries again */ }
 }
@@ -62,7 +64,7 @@ if (due(s.biz, now)) {
   } catch (e) { /* tried again in 5 minutes */ }
   const biz = businessEvents(s.biz, ev, now);
   s.biz = biz.state;
-  for (const m of biz.send) await push(m.title, m.message, m.priority, m.tags);
+  for (const m of biz.send) await push(m.title, m.message, m.priority, m.tags, '/team-app/#stages');
 }
 if (problems.length) {
   s.bad = (s.bad || 0) + 1;
