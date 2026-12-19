@@ -9,6 +9,22 @@
     return;
   }
 
+  // Arrival counter: one note when someone arrives from outside the site (for example from a TikTok video), so the team
+  // can see which posts bring people in. No cookies, nothing saved on this device, no personal data: the server keeps
+  // hourly totals only (hub/visits.mjs).
+  try {
+    var ref = document.referrer || "";
+    if (location.hostname === "ipfxcapital.com" || location.hostname === "www.ipfxcapital.com") {
+      if (!/^https?:\/\/(www\.)?ipfxcapital\.com\//.test(ref) && !/\/(admin|dashboard|trading|referral-dashboard-component)\.html$/.test(location.pathname)) {
+        var tt = /musical_ly|bytedancewebview|trill_|tiktok/i.test(navigator.userAgent) || /tiktok\.com/i.test(ref) || /[?&]utm_source=tiktok/i.test(location.search);
+        var note = JSON.stringify({ t: tt ? 1 : 0, s: /\/signup\.html$/.test(location.pathname) ? 1 : 0 });
+        if (!(navigator.sendBeacon && navigator.sendBeacon("https://hub.ipfxcapital.com/v", new Blob([note], { type: "text/plain" })))) {
+          fetch("https://hub.ipfxcapital.com/v", { method: "POST", body: note, keepalive: true, mode: "no-cors" }).catch(function () {});
+        }
+      }
+    }
+  } catch (_) {}
+
   var CONSENT_KEY = "ipfx_cookie_consent_v1";
   var main = document.querySelector("main, [role='main']");
   function resolveMain() {

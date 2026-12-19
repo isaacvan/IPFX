@@ -37,6 +37,24 @@
 .menu button.danger{color:#ff8a8a}
 .adapt{font-size:12.5px;line-height:1.4;padding:8px 10px;border-radius:9px;background:rgba(37,99,235,.14);color:#b9ccff}
 .adapt.failed{background:rgba(239,68,68,.12);color:#ffb0b0}
+.res{margin-top:18px;border:.5px solid var(--hair);border-radius:14px;background:var(--raised);padding:16px}
+.res h2{margin:0 0 4px;font-size:15px;font-weight:650}
+.res .sub{margin:0 0 12px;font-size:12.5px;color:var(--ink3)}
+.best{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:14px}
+.best .b{border-radius:12px;padding:12px 14px;background:linear-gradient(135deg,rgba(234,179,8,.16),rgba(34,197,94,.10));border:.5px solid rgba(234,179,8,.45)}
+.best .b .k{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#f5c84b}
+.best .b h3{margin:4px 0 6px;font-size:14px}
+.best .b .n{font-size:13px;color:var(--ink2);line-height:1.5}
+.best .b .n b{color:var(--green)}
+.rt{width:100%;border-collapse:collapse;font-size:12.5px}
+.rt th{text-align:left;font-weight:600;color:var(--ink3);padding:6px 8px;border-bottom:.5px solid var(--hair);white-space:nowrap}
+.rt td{padding:8px;border-bottom:.5px solid var(--hair);vertical-align:top}
+.rt tr.star td{background:rgba(234,179,8,.07)}
+.rt .up{color:var(--green);font-weight:650}.rt .dn{color:var(--red)}.rt .mu{color:var(--ink3)}
+.rt .vt{font-weight:600}.rt .vt small{display:block;font-weight:400;color:var(--ink3)}
+.rwrap{overflow-x:auto}
+.res .why{margin:12px 0 0;font-size:12px;color:var(--ink3);line-height:1.5}
+.res-pill{display:inline-block;margin-left:6px;font-size:11px;font-weight:650;padding:2px 7px;border-radius:999px;background:rgba(34,197,94,.16);color:var(--green)}
 dialog.ad{width:min(520px,92vw);border:.5px solid var(--hair);border-radius:14px;background:var(--raised);color:var(--ink);padding:18px}
 dialog.ad::backdrop{background:rgba(0,0,0,.6)}
 dialog.ad h2{margin:0 0 6px;font-size:16px}
@@ -52,6 +70,7 @@ dialog.ad .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
     <main class="os-content">
       <p class="lede">New videos from Codex arrive here with their caption, and your phone gets a push. Nothing is posted unless you post it.</p>
       <div class="tt" id="vdTikTok">Loading…</div>
+      <section class="res" id="vdResults" aria-labelledby="vdResH"><h2 id="vdResH">Results: what each post brought in</h2><p class="sub">Loading…</p></section>
       <div class="vd-bar"><div class="tabs" role="tablist" id="vdTabs"></div></div>
       <div class="grid" id="vdGrid"></div>
       <p class="foot">Only Codex's finished batches arrive here, and each video shows only its newest finished version: when Codex makes a new version, it replaces the one waiting here (earlier versions move to Earlier versions; anything you already posted stays in Posted). Older batches: videos Codex made before 17 Dec, including several sound versions of the same video; post any you still want. On a computer, Post to TikTok saves the video file instead of opening a share menu. Videos you reject or post are deleted from the server after 14 days.</p>
@@ -117,7 +136,7 @@ dialog.ad .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
         <div class="body"><div><span class="pill ${esc(x.status)}">${esc(LABEL[x.status] || x.status)}</span>${x.adaptOf ? ' <span class="pill">Adapted</span>' : ''}</div>
           ${adaptNote(x)}
           <h3>${esc(x.title)}</h3>
-          <div class="meta">Arrived ${esc(when(x.addedAt))}${x.batch ? ' · ' + esc(x.batch) : ''}${x.sentAt ? ' · sent to drafts ' + esc(when(x.sentAt)) : ''}</div>
+          <div class="meta">Arrived ${esc(when(x.addedAt))}${x.batch ? ' · ' + esc(x.batch) : ''}${x.sentAt ? ' · sent to drafts ' + esc(when(x.sentAt)) : ''}${x.status === 'posted' ? ' · posted ' + esc(when(x.postedAt || x.decidedAt)) + resultPill(x.id) : ''}</div>
           <label class="meta" for="cap-${esc(x.id)}">Caption</label>
           <textarea id="cap-${esc(x.id)}" ${canEdit ? '' : 'readonly'} maxlength="2200">${esc(x.caption || '')}</textarea>
           ${x.error ? `<div class="err">${esc(x.error)}</div>` : ''}
@@ -165,7 +184,7 @@ dialog.ad .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
     const b = e.target.closest('[data-act]'); if (!b) return;
     const action = b.dataset.act;
     if (action === 'approve' && !confirm('Send this video to your TikTok drafts?')) return;
-    if (action === 'posted' && !confirm('Mark this video as posted on TikTok?')) return;
+    if (action === 'posted') { card.querySelector('.menu')?.classList.remove('open'); openPosted(card); return; }
     if (action === 'reject' && !confirm('Reject this video? It will not be sent.')) return;
     b.disabled = true;
     try {
@@ -252,7 +271,82 @@ dialog.ad .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
       $('vdGrid').dataset.sig = ''; await load();
     } catch { /* shown */ }
   });
-  $('refreshBtn').addEventListener('click', () => { $('vdGrid').dataset.sig = ''; load(); });
+  // Mark posted: ask when it really went up, so its results are measured from the right hour.
+  const pd = document.createElement('dialog'); pd.className = 'ad';
+  pd.innerHTML = `<form method="dialog"><h2>When did it go up on TikTok?</h2><p id="pdFor"></p>
+    <label class="meta" for="pdAt">Post time (your phone's time)</label>
+    <input id="pdAt" type="datetime-local" style="width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px;border-radius:9px;border:.5px solid var(--hair);background:var(--bg,#0e0f12);color:var(--ink)">
+    <p style="margin-top:8px">Results compare the 24 hours after this time with the same hours on earlier days. Videos posted within 2 hours of each other share one result, so post about 2 hours apart to tell them apart.</p>
+    <div class="row"><button class="btn sm" value="cancel" type="submit">Cancel</button><button class="btn sm go" value="save" type="submit">Mark posted</button></div></form>`;
+  document.body.append(pd);
+  let pdCard = null;
+  const localInput = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+  function openPosted(card) {
+    pdCard = card; const it = data.items.find((x) => x.id === card.dataset.id);
+    $('pdFor').textContent = it ? it.title : ''; const now = Date.now();
+    $('pdAt').value = localInput(now); $('pdAt').max = localInput(now); $('pdAt').min = localInput(now - 7 * 86400000);
+    pd.showModal();
+  }
+  pd.addEventListener('close', async () => {
+    if (pd.returnValue !== 'save' || !pdCard) return;
+    const at = new Date($('pdAt').value).getTime();
+    if (!Number.isFinite(at) || at > Date.now() + 60000 || at < Date.now() - 7 * 86400000) { T.status('Pick a time in the last 7 days'); return; }
+    const ta = pdCard.querySelector('textarea'), id = pdCard.dataset.id;
+    try {
+      const { r, j } = await call('/team/content/action', { method: 'POST', body: JSON.stringify({ id, action: 'posted', postedAt: Math.min(at, Date.now()), caption: ta && !ta.readOnly ? ta.value : undefined }) });
+      T.status(r.ok ? 'Marked as posted at ' + fmt.format(at) + '. Its results start counting from then.' : 'Not saved: ' + (j?.error || r.status));
+      if (r.ok) files.delete(id);
+      $('vdGrid').dataset.sig = ''; await load(); loadResults(true);
+    } catch { /* shown */ }
+  });
+
+  // ---------- Results ----------
+  let res = null, resAt = 0;
+  const sign = (v) => v == null ? '—' : (v > 0 ? '+' : '') + (Math.round(v * 10) / 10);
+  const cls = (v) => v == null ? 'mu' : v > 0.05 ? 'up' : v < -0.05 ? 'dn' : 'mu';
+  function cell(m, unit) {
+    if (!m) return '<span class="mu">not counted yet</span>';
+    if (m.base == null) return `${m.after} <span class="mu">(too new to compare)</span>`;
+    return `<span class="${cls(m.lift)}">${sign(m.lift)}</span> <span class="mu">${m.after} vs usual ${m.base}</span>`;
+  }
+  function resultPill(id) {
+    const v = res?.videos?.find((x) => x.id === id); if (!v) return '';
+    const d = res.drops.find((x) => x.start === v.drop); if (!d || d.signups.lift == null) return '';
+    return `<span class="res-pill"${d.signups.lift > 0 ? '' : ' style="background:rgba(127,140,160,.18);color:var(--ink2)"'}>${v.best ? '★ ' : ''}${sign(d.signups.lift)} sign-ups</span>`;
+  }
+  function renderResults() {
+    const el = $('vdResults'); if (!res) return;
+    const t = (s) => fmt.format(s * 1000);
+    const titles = (d) => d.videos.map((v) => esc(v.title || 'Video')).join(' + ');
+    if (!res.drops.length) {
+      el.innerHTML = `<h2 id="vdResH">Results: what each post brought in</h2><p class="sub">No posts recorded yet. After you post a video on TikTok, tap <b>⋯</b> then <b>Mark posted</b> and give the time. From then on this shows, for every post, how many people signed up, started a challenge and placed their first trade in the next 24 hours compared with a normal day, plus website visits from TikTok. The best posts are highlighted.</p>`;
+      return;
+    }
+    const best = res.drops.filter((d) => res.best.includes(d.start)).sort((a, b) => b.score - a.score);
+    const q = (d) => d.quality.after.n >= 3 && d.quality.base.n ? ` · ${d.quality.after.tradedPct}% of them traded (usually ${d.quality.base.tradedPct}%)` : '';
+    el.innerHTML = `<h2 id="vdResH">Results: what each post brought in</h2>
+      <p class="sub">Each post is compared with the same hours on up to 7 earlier days without a post. Green means more than usual.</p>
+      ${best.length ? `<div class="best">${best.map((d, i) => `<div class="b"><div class="k">★ ${i === 0 ? 'Best post so far' : 'Also worked'}</div><h3>${titles(d)}</h3>
+        <div class="n">${t(d.start)}${d.videos.length > 1 ? ' · posted together' : ''}<br><b>${sign(d.signups.lift)} sign-ups</b> (${d.signups.after} vs usual ${d.signups.base}) · <b>${sign(d.firstTrades.lift)} first trades</b>${d.fromTikTok?.lift != null ? ` · <b>${sign(d.fromTikTok.lift)} visits from TikTok</b>` : ''}${q(d)}${d.spike ? '<br>A clear spike, well above normal ups and downs.' : ''}</div></div>`).join('')}</div>`
+        : `<p class="sub">No post has clearly beaten a normal day yet${res.drops.some((d) => !d.enoughBase) ? ' (some posts are too recent or have too few quiet days before them to compare)' : ''}.</p>`}
+      <div class="rwrap"><table class="rt"><thead><tr><th>Posted</th><th>Video</th><th>Sign-ups</th><th>Challenges started</th><th>First trades</th><th>Website visits</th><th>From TikTok</th><th>Of the new sign-ups</th></tr></thead><tbody>
+      ${res.drops.map((d) => `<tr class="${res.best.includes(d.start) ? 'star' : ''}"><td>${t(d.start)}${d.counting ? `<br><span class="mu">first ${d.hours} h so far</span>` : d.cutByNext ? `<br><span class="mu">${d.hours} h (next post)</span>` : ''}</td>
+        <td class="vt">${res.best.includes(d.start) ? '★ ' : ''}${titles(d)}${d.videos.length > 1 ? `<small>${d.videos.length} videos posted together share these numbers</small>` : ''}</td>
+        <td>${cell(d.signups)}</td><td>${cell(d.challenges)}</td><td>${cell(d.firstTrades)}</td><td>${cell(d.visits)}</td><td>${cell(d.fromTikTok)}</td>
+        <td>${d.quality.after.n ? `${d.quality.after.n} people: ${d.quality.after.challengePct}% started, ${d.quality.after.tradedPct}% traded, ${d.quality.after.returnedPct}% came back${d.quality.base.n ? `<br><span class="mu">usual ${d.quality.base.challengePct}% / ${d.quality.base.tradedPct}% / ${d.quality.base.returnedPct}%</span>` : ''}` : '<span class="mu">none yet</span>'}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="why">How to read it: "Sign-ups +12 (30 vs usual 18)" means 30 people signed up in the 24 hours after the post, against 18 in the same hours on a normal day. "First trades" counts anyone placing their first challenge trade, including people who signed up earlier and came back. "Came back" means they traded on 2 or more days in their first week. Website visits are counted without cookies, from 19 Dec 2026 onwards. TikTok view and watch-time numbers are not available here yet (they need the TikTok app keys); this measures what matters most, people arriving and trading.</p>`;
+    if (data && tab === 'posted') { $('vdGrid').dataset.sig = ''; render(); }
+  }
+  async function loadResults(force) {
+    if (stopped || (!force && Date.now() - resAt < 5 * 60000)) return;
+    try { const { r, j } = await call('/team/videos/impact'); if (r.ok && j?.ok) { res = j; resAt = Date.now(); renderResults(); } else $('vdResults').querySelector('.sub').textContent = 'Results are not available right now.'; }
+    catch { /* shown */ }
+  }
+  setInterval(() => { if (!document.hidden) loadResults(); }, 60000);
+  loadResults(true);
+
+  $('refreshBtn').addEventListener('click', () => { $('vdGrid').dataset.sig = ''; load(); loadResults(true); });
   setInterval(() => { if (!document.hidden) load(); }, 30000);
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

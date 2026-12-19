@@ -11,6 +11,8 @@ import { fxcmRates, relayStats } from './fxcm-relay.mjs';
 import { Copier } from './copier.mjs';
 import { News } from './news.mjs';
 import { createFeedLog } from './feed-log.mjs';
+import { impact as videoImpact } from './video-impact.mjs';
+import { Visits } from './visits.mjs';
 import { PriceFeed } from './price-feed.mjs';
 import { FlipBook } from './flip-book.mjs';
 import { ContentQueue } from './content.mjs';
@@ -76,6 +78,8 @@ const copier = new Copier({ quotes, rpc, log, news, risk });
 const content = new ContentQueue({ dir: env.CONTENT_DIR || '/var/lib/ipfx-content', stateDir: STATE_DIR, secret: SECRET, log,
   push: (title, body, priority, tags) => { const topic = env.NTFY_TOPIC || flipBook.env.NTFY_TOPIC; if (!topic) return null;
     return fetch('https://ntfy.sh/' + topic, { method: 'POST', headers: { Title: title, Priority: priority, Tags: tags }, body, signal: AbortSignal.timeout(10_000) }); } });
+const visits = new Visits({ stateDir: STATE_DIR });
+setInterval(() => visits.save(), 60_000).unref();
 const flipBook = new FlipBook({ quotes, rpc, risk, log, stateDir: STATE_DIR, envPath: env.FLIP_ENV_PATH || '/etc/ipfx-flip.env' });
 
 function ingest(list) {
@@ -132,7 +136,8 @@ function flipViewLimit(key) {
   if (!v || now - v.at > 60_000) { flipViews.set(key, { n: 1, at: now }); if (flipViews.size > 5_000) flipViews.clear(); return true; }
   return ++v.n <= 30;
 }
-const stageCache = new Map();                     // 'YYYY-MM' -> {at, data}
+const stageCache = new Map();
+let timelineCache = null;                         // {at, since, data} for /team/videos/impact                     // 'YYYY-MM' -> {at, data}
 // Team pages served from here: CORS for the site, two-step sign-in, and only the user ids in FLIP_VIEW_ALLOW / TEAM_VIEW_ALLOW.
 // Returns {reply} when allowed; otherwise it has already answered.
 async function teamAccess(req, res, methods = ['GET']) {
@@ -206,7 +211,7 @@ const server = http.createServer(async (req, res) => {
     if (req.url === '/team/content/action') {
       const a = await teamAccess(req, res, ['POST']); if (!a) return;
       let b = {}; try { b = JSON.parse(await readBody(req, 16 * 1024) || '{}'); } catch { return a.reply(400, { ok: false, error: 'bad_body' }); }
-      const r = content.act(String(b.id || ''), String(b.action || ''), typeof b.caption === 'string' ? b.caption : null, a.uid, typeof b.text === 'string' ? b.text : null);
+      const r = content.act(String(b.id || ''), String(b.action || ''), typeof b.caption === 'string' ? b.caption : null, a.uid, typeof b.text === 'string' ? b.text : null, Number(b.postedAt) || null);
       return a.reply(r.ok ? 200 : 409, r);
     }
     if (req.url === '/team/tiktok/connect') {
@@ -252,6 +257,20 @@ const server = http.createServer(async (req, res) => {
         return a.reply(200, { ok: true, ...data });
       } catch (e) { log('stage report failed', String(e.message || e).slice(0, 160)); return a.reply(hit ? 200 : 502, hit ? { ok: true, stale: true, ...hit.data } : { ok: false, error: 'report_failed' }); }
     }
+    // Video results (workspace/videos.html, Results): what the hours after each TikTok post did for sign-ups, challenges and
+    // first trades, against the same hours on earlier days. One database call every 10 minutes at most.
+    if (req.url === '/team/videos/impact') {
+      const a = await teamAccess(req, res); if (!a) return;
+      const posts = content.postedList();
+      if (!posts.length) return a.reply(200, { ok: true, drops: [], videos: [], best: [], none: true });
+      const since = new Date((Math.min(...posts.map((p) => p.postedAt)) - 15 * 86400) * 1000).toISOString();
+      let tl = timelineCache;
+      if (!tl || Date.now() - tl.at > 600_000 || tl.since > since) {
+        try { tl = timelineCache = { at: Date.now(), since, data: await rpc('team_signup_timeline', { p_since: since }) }; }
+        catch (e) { log('video impact failed', String(e.message || e).slice(0, 160)); if (!tl) return a.reply(502, { ok: false, error: 'report_failed' }); }
+      }
+      return a.reply(200, { ok: true, ...videoImpact(posts, tl.data.rows || [], Math.floor(Date.now() / 1000), { hours: visits.hours(), since: visits.since() }), dataAt: tl.at });
+    }
     // Flipped book trade history for the team workspace (workspace/flip.html). Signed-in team members with the two-step sign-in,
     // and only the user ids listed in FLIP_VIEW_ALLOW (/etc/ipfx-flip.env). Served from memory and a file here: no database reads.
     if (req.url === '/flip/trades' || req.url.startsWith('/flip/trades?')) {
@@ -259,6 +278,15 @@ const server = http.createServer(async (req, res) => {
       const reply = a.reply;
       const range = new URL(req.url, 'http://hub').searchParams.get('range') || '7d';
       return reply(200, { ok: true, ...flipBook.trades(range) });
+    }
+    // Website arrival counter (assets/js/site-foundation.js): hourly totals only, see hub/visits.mjs.
+    if (req.url === '/v' && (req.method === 'POST' || req.method === 'OPTIONS')) {
+      const h = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store' };
+      if (req.method === 'OPTIONS') { res.writeHead(204, h); return res.end(); }
+      let b = {}; try { b = JSON.parse(await readBody(req, 256) || '{}'); } catch { /* counted as a plain arrival */ }
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      visits.note({ t: b.t === 1, s: b.s === 1 }, ip);
+      res.writeHead(204, h); return res.end();
     }
     // Frequent price-feed notes from the engine. Secret only; kept in a file here so they cost the database nothing.
     if (req.method === 'POST' && req.url === '/feed-log') {
@@ -383,7 +411,7 @@ setInterval(() => {
 
 // keep 6 hours of ticks; save them once a minute so a restart (deploy, reboot) keeps chart history
 setInterval(() => { ticks.prune(); ticks.save(); }, 60_000).unref();
-for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save(); process.exit(0); });
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save(); visits.save(); process.exit(0); });
 
 // Price feed on the hub (11 Dec 2026): the loop in price-feed.mjs supplies prices while price_feed_state.hub_feed_mode is 'live';
 // while it does, pg_cron leaves the engine's pump alone. Off, or stalled for 6 seconds, and the engine's pump is back (below).

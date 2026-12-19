@@ -160,7 +160,7 @@ export class ContentQueue {
       tiktok: { appReady: this.appReady, connected: !!this.tok?.refresh_token, openId: this.tok?.open_id ? String(this.tok.open_id).slice(0, 6) + '…' : null,
         refreshUntil: this.tok?.refresh_until ? new Date(this.tok.refresh_until).toISOString() : null, pendingDrafts: this.pendingDrafts(), maxPending: MAX_PENDING, lastError: this.lastError },
       items: [...this.s.items].sort((a, b) => b.addedAt - a.addedAt).map((x) => ({ ...x, addedAt: new Date(x.addedAt).toISOString(),
-        sentAt: x.sentAt ? new Date(x.sentAt).toISOString() : null, decidedAt: x.decidedAt ? new Date(x.decidedAt).toISOString() : null,
+        sentAt: x.sentAt ? new Date(x.sentAt).toISOString() : null, postedAt: x.postedAt ? new Date(x.postedAt).toISOString() : null, decidedAt: x.decidedAt ? new Date(x.decidedAt).toISOString() : null,
         video: x.gone ? null : `${this.hubBase}/content/video/${x.id}.mp4?e=${exp}&s=${this.sign(x.id, exp)}` })),
     };
   }
@@ -181,7 +181,7 @@ export class ContentQueue {
     return out;
   }
   // approve | reject | caption | retry. Approve only queues; the sender uploads in turn.
-  act(id, action, caption, who, text = null) {
+  act(id, action, caption, who, text = null, postedAt = null) {
     const it = this.item(id); if (!it) return { ok: false, error: 'not_found' };
     if (caption != null) { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; it.caption = clean(caption, 2200); }
     if (action === 'approve') { if (!['waiting', 'failed', 'rejected', 'older'].includes(it.status)) return { ok: false, error: 'not_waiting' }; Object.assign(it, { status: 'approved', decidedAt: this.now(), decidedBy: who, error: null }); }
@@ -202,7 +202,9 @@ export class ContentQueue {
       return { ok: true, item: it };
     }
     // posted: the owner shared it from their phone and posted it in the TikTok app themselves
-    else if (action === 'posted') { if (!['waiting', 'approved', 'failed', 'older', 'in_drafts'].includes(it.status)) return { ok: false, error: 'not_open' }; Object.assign(it, { status: 'posted', decidedAt: this.now(), decidedBy: who, postedBy: 'phone', error: null }); }
+    else if (action === 'posted') { if (!['waiting', 'approved', 'failed', 'older', 'in_drafts'].includes(it.status)) return { ok: false, error: 'not_open' }; // postedAt (epoch ms): when it really went up on TikTok, if the owner says so; within the last 7 days, never in the future
+      const at = Number.isFinite(postedAt) && postedAt <= this.now() && postedAt > this.now() - 7 * 86_400_000 ? Math.round(postedAt) : this.now();
+      Object.assign(it, { status: 'posted', decidedAt: this.now(), postedAt: at, decidedBy: who, postedBy: 'phone', error: null }); }
     else if (action !== 'caption') return { ok: false, error: 'bad_action' };
     this.save(); this.log('content', action, id);
     if (action === 'approve') setTimeout(() => this.sendNext().catch(() => {}), 10);
@@ -283,6 +285,11 @@ export class ContentQueue {
       this.push('TikTok upload failed', `${it.title}: ${it.error}. Retry from the Videos page.`, 'default', 'warning');
       return it;
     } finally { this.busy = false; }
+  }
+  // Posted videos with their post time in epoch seconds (Results on the Videos page, hub/video-impact.mjs).
+  postedList() {
+    return this.s.items.filter((x) => x.status === 'posted').map((x) => ({ id: x.id, title: x.title, slug: x.slug, batch: x.batch,
+      postedAt: Math.floor((x.postedAt || x.postedSeenAt || x.decidedAt || x.sentAt) / 1000) })).filter((x) => Number.isFinite(x.postedAt));
   }
   // Drafts the owner has since posted (or that failed at TikTok's end).
   async checkSent() {
