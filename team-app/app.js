@@ -14,6 +14,13 @@
   const usd = (v, dp = 0) => v == null ? '—' : (Number(v) < 0 ? '−$' : '$') + Math.abs(Number(v)).toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
   const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const LOGIN = '/team-login.html?next=' + encodeURIComponent('/team-app/');
+  const OWNER = 'paulade491@gmail.com';
+  function lockOut() {
+    clearInterval(timer); document.querySelector('.tabbar')?.remove(); document.getElementById('bar').innerHTML = '';
+    document.getElementById('topRow').innerHTML = '<h1>IPFX Team</h1>';
+    document.getElementById('main').innerHTML = '<div class="empty" style="padding-top:80px"><b style="color:#fff;font-size:18px">This app is private</b><br><br>It only opens for the IPFX owner account.</div>';
+    if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  }
 
   // ---------- time ----------
   const ukFmt = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o });
@@ -34,6 +41,8 @@
     if (!session) { location.replace(LOGIN); throw new Error('sign in'); }
     const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal?.currentLevel !== 'aal2') { location.replace(LOGIN); throw new Error('two-step'); }
+    // Private app: the owner's account only. The servers check this too (hub and inbox allow only the owner's user id).
+    if (String(session.user?.email || '').trim().toLowerCase() !== OWNER) { lockOut(); throw new Error('Signed out'); }
     return session.access_token;
   }
   let hub = async function hub(path, opts = {}) {
