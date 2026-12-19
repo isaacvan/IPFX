@@ -32,6 +32,10 @@ const MAX_PER_DAY = 300;
 
 const dirs = { msgs: path.join(STATE, 'msgs'), raw: path.join(STATE, 'raw'), att: path.join(STATE, 'att') };
 for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+// The Claude API key can also be added from the IPFX Team app (More > Inbox server): kept in this service's own state folder
+// (0600, this service only). A key in /etc/ipfx-inbox.env (sudo ipfx-inbox-key) takes priority.
+const KEY_FILE = path.join(STATE, 'claude-key');
+if (!env.ANTHROPIC_API_KEY) { try { const k = fs.readFileSync(KEY_FILE, 'utf8').trim(); if (/^sk-ant-/.test(k)) env.ANTHROPIC_API_KEY = k; } catch { /* not added from the app yet */ } }
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const now = () => new Date().toISOString();
@@ -308,6 +312,27 @@ async function handle(req, res) {
   const allow = String(env.INBOX_ALLOW || '').split(/[\s,]+/).filter(Boolean);
   if (!allow.some((a) => a.length === uid.length && timingSafeEqual(Buffer.from(a), Buffer.from(uid)))) return reply(403, { ok: false, error: 'not_open' });
 
+  // Owner pastes the Claude API key in the app. Checked with Anthropic first (lists models: no tokens used), saved for this
+  // service only, never sent back or logged. Emails that arrived without a draft are drafted straight away.
+  if (req.method === 'POST' && parts[0] === 'claude-key') {
+    if (limited('key:' + uid, 5)) return reply(429, { ok: false, error: 'Too many tries in a minute' });
+    const body = await readBody(req, 4096).catch(() => null);
+    const key = String(body?.key || '').trim();
+    if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(key)) return reply(400, { ok: false, error: 'That does not look like a Claude API key (it starts with sk-ant-).' });
+    try { await new Anthropic({ apiKey: key }).models.list({ limit: 1 }); }
+    catch (e) {
+      const st = e?.status;
+      return reply(400, { ok: false, error: st === 401 ? 'Anthropic did not accept this key. Copy it again from console.anthropic.com.'
+        : st === 403 ? 'This key is not allowed to use the API. Check its workspace and permissions on console.anthropic.com.'
+          : 'Could not check the key with Anthropic right now. Try again in a minute.' });
+    }
+    fs.writeFileSync(KEY_FILE, key + '\n', { mode: 0o600 });
+    env.ANTHROPIC_API_KEY = key; client = null;
+    log('claude key saved from the app');
+    let n = 0;
+    for (const x of msgs.values()) if (!x.archived && x.status === 'new' && !x.draft && !x.sent.length && !x.automated) { queueDraft(x.id); n++; }
+    return reply(200, { ok: true, claude: true, drafting: n });
+  }
   if (req.method === 'GET' && parts[0] === 'list') {
     const box = url.searchParams.get('box') || 'open';
     const all = [...msgs.values()].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));

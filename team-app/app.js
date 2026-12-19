@@ -166,7 +166,7 @@
   function renderInbox(j) {
     const items = j.items || [];
     const install = !standalone && /iPhone|iPad/.test(navigator.userAgent) ? '<div class="install"><b>Add to your Home Screen:</b> in Safari tap <b>•••</b> (bottom right), then <b>Share</b>, then <b>Add to Home Screen</b> (under <b>View More</b> if you can\'t see it), then <b>Add</b>. On older iPhones tap the Share button <span aria-hidden="true">⬆︎</span> first. IPFX Team then opens full screen like an app.</div>' : '';
-    const noKey = j.claude === false ? '<div class="errbox">Drafting is switched off until the Claude API key is added on the server. Emails still arrive here.</div>' : '';
+    const noKey = j.claude === false ? '<div class="errbox">Drafting is switched off until the Claude API key is added: <a href="#more" style="color:inherit;font-weight:650">More, then Inbox server, then Add Claude API key</a>. Emails still arrive here.</div>' : '';
     main.innerHTML = `${install}${noKey}<div class="seg" role="tablist"><button type="button" role="tab" data-box="open" aria-selected="${box === 'open'}">To answer${j.counts?.open ? ' (' + j.counts.open + ')' : ''}</button><button type="button" role="tab" data-box="done" aria-selected="${box === 'done'}">Done</button></div>
       ${items.length ? `<div class="list">${items.map((m) => `<button class="cell" type="button" data-id="${esc(m.id)}">${avatar(m)}<span class="b">
         <span class="l1"><span class="who">${esc(m.from.name || m.from.address)}</span><span class="t">${esc(ago(m.receivedAt))}</span></span>
@@ -505,7 +505,28 @@
       $('health').innerHTML = `<div class="row2 ico">${ic('inbox', 'blue')}<span class="grow">Receiving email</span><span class="pill green">On</span></div>
         <div class="row2 ico">${ic('chat', 'violet')}<span class="grow">Claude drafts</span><span class="pill ${h.claude ? 'green' : 'red'}">${h.claude ? 'On' : 'Key not added'}</span></div>
         <div class="row2 ico">${ic('mail', 'teal')}<span class="grow">Sending (Amazon SES)</span><span class="pill ${h.ses ? 'green' : 'red'}">${h.ses ? 'On' : 'Off'}</span></div>
-        <div class="row2 ico">${ic('server', 'grey')}<span class="grow">Emails stored</span><span class="r">${num(h.total)}</span></div>`;
+        <div class="row2 ico">${ic('server', 'grey')}<span class="grow">Emails stored</span><span class="r">${num(h.total)}</span></div>
+        <button class="row2 cell" type="button" id="keyBtn"><span style="color:#5b8cff;font-weight:650">${h.claude ? 'Replace Claude API key' : 'Add Claude API key'}</span></button>
+        <div id="keyForm" hidden style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <label class="note" for="keyIn" style="margin:0">Paste the key from console.anthropic.com (API Keys). It starts with sk-ant-. It is checked with Anthropic, saved on the server for the inbox only, and never shown again.</label>
+          <input id="keyIn" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-…" style="font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:inherit">
+          <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="keyCancel">Cancel</button><button type="button" class="btn primary" id="keySave">Save key</button></div>
+          <div class="note" id="keyMsg" style="margin:0"></div>
+        </div>`;
+      $('keyBtn').onclick = () => { $('keyForm').hidden = false; $('keyBtn').hidden = true; $('keyIn').focus(); };
+      $('keyCancel').onclick = () => { $('keyIn').value = ''; $('keyForm').hidden = true; $('keyBtn').hidden = false; };
+      $('keySave').onclick = async () => {
+        const key = $('keyIn').value.trim();
+        if (!/^sk-ant-/.test(key)) { $('keyMsg').textContent = 'That does not look like a Claude API key (it starts with sk-ant-).'; return; }
+        $('keySave').disabled = true; $('keyMsg').textContent = 'Checking the key with Anthropic…';
+        try {
+          const r = await hub('/inbox/claude-key', { method: 'POST', body: JSON.stringify({ key }) });
+          $('keyIn').value = '';
+          $('keyMsg').textContent = 'Saved. Claude drafts are on' + (r.drafting ? `; drafting ${r.drafting} waiting email${r.drafting === 1 ? '' : 's'} now.` : '.');
+          setTimeout(() => More(), 2500);
+        } catch (e) { $('keyMsg').textContent = e.message || 'Not saved'; }
+        finally { $('keySave').disabled = false; }
+      };
     }).catch(() => { $('health').innerHTML = '<div class="row2"><span class="bad">Inbox server not reachable</span></div>'; });
   }
 
