@@ -40,6 +40,11 @@ export function chunkPlan(size) {
   if (size <= SINGLE_CHUNK_MAX) return { chunk: size, count: 1 };
   return { chunk: CHUNK, count: Math.floor(size / CHUNK) };
 }
+// Which film a file is: its name without the number and the format, e.g. 03-Know-The-Rules-vertical.mp4 -> know-the-rules.
+// Codex re-renders the same film in later batches; only the newest finished version stays on the page.
+export const slugOf = (file) => String(file || '').replace(/\.mp4$/i, '').replace(/^\d{1,3}-/, '')
+  .replace(/-(vertical|portrait-upload|portrait-4k)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+const OPEN_STATES = ['waiting', 'older', 'failed', 'approved'];
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, n);
 
 export class ContentQueue {
@@ -53,6 +58,7 @@ export class ContentQueue {
   // ---------- files and state ----------
   load() {
     try { const s = JSON.parse(fs.readFileSync(this.statePath, 'utf8')); if (Array.isArray(s.items)) this.s = s; } catch { /* first start */ }
+    for (const it of this.s.items) if (!it.slug) it.slug = slugOf(it.file);
     try { this.tok = JSON.parse(fs.readFileSync(this.tokenPath, 'utf8')); } catch { this.tok = null; }
   }
   save() {
@@ -92,16 +98,23 @@ export class ContentQueue {
       if (this.s.items.some((x) => x.key === key)) { try { fs.unlinkSync(mp4); fs.unlinkSync(meta); } catch { /* ignore */ } continue; }
       const id = randomBytes(6).toString('hex');
       try { fs.mkdirSync(join(this.dir, 'videos'), { recursive: true }); fs.renameSync(mp4, this.videoPath(id)); fs.unlinkSync(meta); } catch (e) { this.log('content move failed', String(e)); continue; }
-      const it = { id, key, title: clean(m.title || base, 160), caption: clean(m.caption, 2200), batch: clean(m.batch, 120), file: clean(m.file || basename(mp4), 200),
+      const file = clean(m.file || basename(mp4), 200), done = Date.parse(m.completedAt || '');
+      const it = { id, key, title: clean(m.title || base, 160), caption: clean(m.caption, 2200), batch: clean(m.batch, 120), file,
+        slug: clean(m.slug, 80).toLowerCase().replace(/[^a-z0-9-]/g, '') || slugOf(file), completedAt: Number.isFinite(done) ? done : this.now(),
         size: st.size, addedAt: this.now(), status: 'waiting' };
       this.s.items.push(it); added.push(it);
       this.log('content new', id, it.title);
     }
     if (!added.length) return 0;
+    const replaced = this.reconcile();
     this.save();
+    const fresh = added.filter((x) => x.status !== 'replaced');
+    if (!fresh.length) return added.length;
     // one push per pick-up, however many arrived together
-    if (added.length === 1) this.push('New video to approve', `${added[0].title}\nOpen to post or reject: ${this.pageUrl}`);
-    else this.push(`${added.length} new videos to approve`, added.slice(0, 5).map((x) => '- ' + x.title).join('\n') + (added.length > 5 ? `\n…and ${added.length - 5} more` : '') + `\nOpen to post or reject: ${this.pageUrl}`);
+    const upd = fresh.filter((x) => replaced.some((r) => r.replacedBy === x.id)).length;
+    const note = upd ? (upd === fresh.length ? ' (new versions of videos already on the page)' : (upd === 1 ? ' (1 replaces an earlier version)' : ` (${upd} replace earlier versions)`)) : '';
+    if (fresh.length === 1) this.push(upd ? 'Updated video to post' : 'New video to post', `${fresh[0].title}${note}\nOpen to post or reject: ${this.pageUrl}`);
+    else this.push(`${fresh.length} ${upd === fresh.length ? 'updated' : 'new'} videos to post`, fresh.slice(0, 5).map((x) => '- ' + x.title).join('\n') + (fresh.length > 5 ? `\n…and ${fresh.length - 5} more` : '') + note + `\nOpen to post or reject: ${this.pageUrl}`);
     return added.length;
   }
   // ---------- the page ----------
@@ -121,6 +134,22 @@ export class ContentQueue {
         sentAt: x.sentAt ? new Date(x.sentAt).toISOString() : null, decidedAt: x.decidedAt ? new Date(x.decidedAt).toISOString() : null,
         video: x.gone ? null : `${this.hubBase}/content/video/${x.id}.mp4?e=${exp}&s=${this.sign(x.id, exp)}` })),
     };
+  }
+  // Keep only the newest finished version of each film open. Older versions still waiting become 'replaced' (their edited
+  // caption carries over if the new one is untouched); anything posted, sent to drafts or rejected is left as it is.
+  reconcile() {
+    const rank = (x) => [x.completedAt || 0, x.addedAt || 0], newer = (a, b) => { const [p, q] = [rank(a), rank(b)]; return p[0] - q[0] || p[1] - q[1]; };
+    const groups = new Map(), out = [];
+    for (const it of this.s.items) if (it.slug && it.status !== 'replaced') { if (!groups.has(it.slug)) groups.set(it.slug, []); groups.get(it.slug).push(it); }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const top = list.reduce((a, b) => (newer(b, a) > 0 ? b : a));
+      for (const it of list) if (it !== top && OPEN_STATES.includes(it.status) && newer(it, top) < 0) {
+        Object.assign(it, { status: 'replaced', replacedBy: top.id, decidedAt: this.now() }); out.push(it);
+        this.log('content replaced', it.id, it.batch, '->', top.batch);
+      }
+    }
+    return out;
   }
   // approve | reject | caption | retry. Approve only queues; the sender uploads in turn.
   act(id, action, caption, who) {
@@ -225,7 +254,7 @@ export class ContentQueue {
   // Rejected and posted videos are removed from the disk after two weeks (the list keeps the record).
   tidy() {
     const old = this.now() - KEEP_DAYS * 86_400_000; let n = 0;
-    for (const it of this.s.items) if (!it.gone && ['rejected', 'posted'].includes(it.status) && (it.decidedAt || it.addedAt) < old) {
+    for (const it of this.s.items) if (!it.gone && ['rejected', 'posted', 'replaced'].includes(it.status) && (it.decidedAt || it.addedAt) < old) {
       try { fs.unlinkSync(this.videoPath(it.id)); } catch { /* already gone */ }
       it.gone = true; n++;
     }
@@ -233,6 +262,7 @@ export class ContentQueue {
   }
   start() {
     this.load(); this.readEnv();
+    if (this.reconcile().length) this.save();
     try { fs.mkdirSync(join(this.dir, 'incoming'), { recursive: true }); fs.mkdirSync(join(this.dir, 'videos'), { recursive: true }); } catch { /* checked at scan */ }
     setInterval(() => this.readEnv(), 60_000).unref();
     setInterval(() => this.scanIncoming(), 30_000).unref();
@@ -243,6 +273,6 @@ export class ContentQueue {
   }
   summary() {
     const c = (s) => this.s.items.filter((x) => x.status === s).length;
-    return { waiting: c('waiting'), approved: c('approved'), inDrafts: c('in_drafts'), posted: c('posted'), failed: c('failed'), tiktok: this.tok?.refresh_token ? 'connected' : this.appReady ? 'not connected' : 'no app keys' };
+    return { replaced: c('replaced'), waiting: c('waiting'), approved: c('approved'), inDrafts: c('in_drafts'), posted: c('posted'), failed: c('failed'), tiktok: this.tok?.refresh_token ? 'connected' : this.appReady ? 'not connected' : 'no app keys' };
   }
 }

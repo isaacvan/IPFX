@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ContentQueue, parseCaptions, chunkPlan, MAX_PENDING } from '../hub/content.mjs';
+import { ContentQueue, parseCaptions, chunkPlan, MAX_PENDING, slugOf } from '../hub/content.mjs';
 
 const CAPS = '01. Obsess over the process\nObsess over your process. Trading involves risk.\n\n02. A loss is feedback\nA losing trade is information.\n';
 function setup({ app = true } = {}) {
@@ -100,12 +100,33 @@ test('many videos arriving together make one push, not one each', () => {
   const { q, pushes, add } = setup();
   for (let i = 0; i < 8; i++) add('b__1' + i, { key: 'b/1' + i, title: 'Clip ' + i, caption: 'c' });
   assert.equal(q.scanIncoming(), 8);
-  assert.equal(pushes.length, 1); assert.equal(pushes[0].t, '8 new videos to approve'); assert.match(pushes[0].b, /and 3 more/);
+  assert.equal(pushes.length, 1); assert.equal(pushes[0].t, '8 new videos to post'); assert.match(pushes[0].b, /and 3 more/);
   const id = q.s.items[0].id; q.item(id).status = 'older';
   assert.equal(q.act(id, 'approve').ok, true);
   const id2 = q.s.items[1].id;
   assert.equal(q.act(id2, 'posted', null, 'owner').ok, true); assert.equal(q.item(id2).status, 'posted');
   assert.equal(q.act(id2, 'posted').ok, false);
+});
+
+test('a newer finished version of a film replaces the one waiting; posted ones are kept', () => {
+  const { q, pushes, add, clock } = setup();
+  assert.equal(slugOf('03-Know-The-Rules-vertical.mp4'), 'know-the-rules');
+  assert.equal(slugOf('01-Obsess-Over-The-Process-Portrait-Upload.mp4'), slugOf('01-Obsess-Over-The-Process-vertical.mp4'));
+  add('a__1', { key: 'a/1', title: 'Obsess', file: '01-Obsess-Over-The-Process-vertical.mp4', completedAt: '2026-12-17T17:43:00Z' });
+  add('a__2', { key: 'a/2', title: 'Loss', file: '02-Loss-Is-Feedback-vertical.mp4', completedAt: '2026-12-17T17:43:00Z' });
+  q.scanIncoming();
+  const [o1, o2] = q.s.items; q.act(o2.id, 'posted');
+  add('b__1', { key: 'b/1', title: 'Obsess v2', file: '01-Obsess-Over-The-Process-Portrait-Upload.mp4', completedAt: '2026-12-18T06:00:00Z' });
+  add('b__2', { key: 'b/2', title: 'Loss v2', file: '02-Loss-Is-Feedback-Portrait-Upload.mp4', completedAt: '2026-12-18T06:00:00Z' });
+  q.scanIncoming();
+  const n1 = q.s.items.find((x) => x.key === 'b/1'), n2 = q.s.items.find((x) => x.key === 'b/2');
+  assert.equal(o1.status, 'replaced'); assert.equal(o1.replacedBy, n1.id); assert.equal(n1.status, 'waiting');
+  assert.equal(o2.status, 'posted'); assert.equal(n2.status, 'waiting');
+  assert.equal(pushes.at(-1).t, '2 new videos to post'); assert.match(pushes.at(-1).b, /1 replaces an earlier version/);
+  // an older render arriving late does not push out the newer one
+  add('c__1', { key: 'c/1', title: 'Obsess old', file: '01-Obsess-Over-The-Process-vertical.mp4', completedAt: '2026-11-29T00:00:00Z' });
+  const before = pushes.length; q.scanIncoming();
+  assert.equal(q.s.items.find((x) => x.key === 'c/1').status, 'replaced'); assert.equal(n1.status, 'waiting'); assert.equal(pushes.length, before);
 });
 
 test('TikTok sign-in: only a fresh state from the page is accepted; no app keys means no link', async () => {

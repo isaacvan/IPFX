@@ -1,7 +1,8 @@
 # Copies each new portrait video Codex renders (Documents\Codex\...\outputs\<batch>\out\NN-Title-Portrait-Upload.mp4, older batches
 # NN-Title-vertical.mp4), with its caption from the batch's POSTING-CAPTIONS.txt, to the Oracle server's video queue. One file per
-# numbered video: Portrait-Upload, else vertical, else Portrait-4K. A video waits until the captions file has its number (Codex
-# writes captions when a batch is finished); after 24 hours it goes without one. Runs every 5 minutes as the scheduled task
+# numbered video: Portrait-Upload, else vertical, else Portrait-4K. Only finished batches are sent: Codex writes
+# DELIVERY-COMPLETE.json (status complete) once every revision and check is done. Each file carries its film key and the batch's
+# completion time, so the server shows only the newest finished version of each film. Runs every 5 minutes as the scheduled task
 # "IPFX content sync". It only copies: nothing is posted until the owner approves the video on the team Videos page.
 # Installed copy: C:\Users\paula\IPFX-tools\content-sync.ps1 (outside AppData so the task can run it).
 param([switch]$DryRun)
@@ -23,7 +24,20 @@ $all = @(Get-ChildItem -Path (Join-Path $root '*\*\outputs\*\out\*.mp4') -File -
   ForEach-Object { [pscustomobject]@{ File = $_; Group = $_.Directory.FullName + '|' + [int]$Matches[1]; Rank = $rank[$Matches[2]] } })
 # the best version of each numbered video in each batch
 $files = @($all | Group-Object Group | ForEach-Object { ($_.Group | Sort-Object Rank | Select-Object -First 1).File } | Sort-Object LastWriteTime)
-$captionCache = @{}
+$captionCache = @{}; $doneCache = @{}
+# when the batch was finished, or $null while Codex is still working on it
+function Get-Delivered($dir) {
+  if ($doneCache.ContainsKey($dir)) { return $doneCache[$dir] }
+  $at = $null; $f = Join-Path $dir 'DELIVERY-COMPLETE.json'
+  if (Test-Path $f) {
+    try { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json } catch { $j = $null }
+    if ($j -and (-not $j.status -or $j.status -eq 'complete')) {
+      $at = (Get-Item $f).LastWriteTimeUtc
+      if ($j.completed_utc) { try { $at = ([datetimeoffset]::Parse([string]$j.completed_utc)).UtcDateTime } catch { } }
+    }
+  }
+  $doneCache[$dir] = $at; return $at
+}
 function Get-Captions($dir) {
   if ($captionCache.ContainsKey($dir)) { return $captionCache[$dir] }
   $map = @{}
@@ -43,12 +57,13 @@ foreach ($f in $files) {
   if ($done.ContainsKey($k)) { continue }
   $title = ($f.BaseName -replace '-(vertical|Portrait-Upload|Portrait-4K)$', '' -replace '^\d+-', '' -replace '-', ' '); $caption = ''
   if ($f.Name -match '^(\d{1,3})-') { $c = (Get-Captions $batchDir.FullName)[[int]$Matches[1]]; if ($c) { $title = $c.title; $caption = $c.caption } }
-  # batch still being made: wait for its captions (up to a day)
-  if (-not $caption -and $f.LastWriteTime -gt (Get-Date).AddHours(-24)) { continue }
-  if ($DryRun) { Write-Host "would send $k  [$title]  caption: $($caption.Length) chars"; continue }
+  # batch still being made: wait until Codex marks it finished
+  $doneAt = Get-Delivered $batchDir.FullName; if (-not $doneAt) { continue }
+  $slug = (($f.BaseName -replace '^\d{1,3}-', '' -replace '-(vertical|Portrait-Upload|Portrait-4K)$', '').ToLower() -replace '[^a-z0-9]+', '-').Trim('-')
+  if ($DryRun) { Write-Host "would send $k  [$slug, finished $($doneAt.ToString('o'))]  caption: $($caption.Length) chars"; continue }
   $base = (($batch + '__' + $f.BaseName) -replace '[^A-Za-z0-9_.-]', '_')
   $meta = Join-Path $tmp ($base + '.json')
-  [IO.File]::WriteAllText($meta, (@{ key = $k; title = $title; caption = $caption; batch = $batch; file = $f.Name } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+  [IO.File]::WriteAllText($meta, (@{ key = $k; title = $title; caption = $caption; batch = $batch; file = $f.Name; slug = $slug; completedAt = $doneAt.ToString('o') } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
   $vid = Join-Path $tmp ($base + '.mp4'); Copy-Item $f.FullName $vid -Force
   try {
     & scp -q -i $key -o BatchMode=yes -o ConnectTimeout=20 $vid $dest; if ($LASTEXITCODE) { throw "video copy failed ($LASTEXITCODE)" }
