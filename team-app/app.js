@@ -165,7 +165,7 @@
   const CAT = { 'account problem': 'violet', payout: 'green', 'id check': 'cyan', 'rules question': 'blue', complaint: 'red', business: 'indigo', spam: 'grey', 'billing': 'pink' };
   function renderInbox(j) {
     const items = j.items || [];
-    const install = !standalone && /iPhone|iPad/.test(navigator.userAgent) ? '<div class="install"><b>Add to your Home Screen:</b> tap the Share button <span aria-hidden="true">⬆︎</span> below, then <b>Add to Home Screen</b>. IPFX Team then opens full screen like an app.</div>' : '';
+    const install = !standalone && /iPhone|iPad/.test(navigator.userAgent) ? '<div class="install"><b>Add to your Home Screen:</b> in Safari tap <b>•••</b> (bottom right), then <b>Share</b>, then <b>Add to Home Screen</b> (under <b>View More</b> if you can\'t see it), then <b>Add</b>. On older iPhones tap the Share button <span aria-hidden="true">⬆︎</span> first. IPFX Team then opens full screen like an app.</div>' : '';
     const noKey = j.claude === false ? '<div class="errbox">Drafting is switched off until the Claude API key is added on the server. Emails still arrive here.</div>' : '';
     main.innerHTML = `${install}${noKey}<div class="seg" role="tablist"><button type="button" role="tab" data-box="open" aria-selected="${box === 'open'}">To answer${j.counts?.open ? ' (' + j.counts.open + ')' : ''}</button><button type="button" role="tab" data-box="done" aria-selected="${box === 'done'}">Done</button></div>
       ${items.length ? `<div class="list">${items.map((m) => `<button class="cell" type="button" data-id="${esc(m.id)}">${avatar(m)}<span class="b">
@@ -498,7 +498,7 @@
       <p class="note">These open the full desktop pages. Tap the blue IPFX Team button at the bottom to come back.</p>
       <div class="h2">Inbox server</div><div class="list" id="health"><div class="row2"><span>Checking…</span></div></div>
       <div class="h2">Account</div><div class="list"><div class="row2 ico">${ic('user', 'blue')}<span class="grow" id="who">${esc(session?.user?.email || '')}</span></div><button class="row2 cell ico" type="button" id="signout" style="color:var(--red)">${ic('out', 'red')}<span class="grow">Sign out</span></button></div>
-      ${!standalone ? '<div class="h2">Install</div><div class="install">In Safari, tap Share, then <b>Add to Home Screen</b>. IPFX Team then opens full screen with its own icon.</div>' : ''}`;
+      ${!standalone ? '<div class="h2">Install</div><div class="install">In Safari tap <b>•••</b> (bottom right), then <b>Share</b>, then <b>Add to Home Screen</b> (under <b>View More</b> if needed), then <b>Add</b>. On older iPhones tap the Share button <span aria-hidden="true">⬆︎</span> first. IPFX Team then opens full screen with its own icon.</div>' : ''}`;
     $('signout').onclick = async () => { if (!confirm('Sign out of IPFX Team?')) return; await sb.auth.signOut(); location.replace('/'); };
     Notifications().catch((e) => { const b = $('notif'); if (b) b.innerHTML = `<div class="row2"><span class="bad">${esc(e.message || 'Notifications could not be set up')}</span></div>`; });
     hub('/inbox/health').then((h) => {
