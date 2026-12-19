@@ -441,7 +441,7 @@
       ['Treasury', '/workspace/treasury.html'], ['Costs', '/workspace/costs.html'], ['Flip test', '/workspace/flip.html'], ['Videos', '/workspace/videos.html'], ['Settings', '/workspace/settings.html'], ['Admin', '/admin.html']];
     main.innerHTML = `<div class="h2" style="margin-top:6px">Full workspace</div>
       <div class="list">${pages.map(([l, h]) => `<a class="row2" href="${h}"><span>${esc(l)}</span></a>`).join('')}</div>
-      <p class="note">These open the full desktop pages. Tap the glowing IPFX Team button at the bottom to come back.</p>
+      <p class="note">These open the full desktop pages. Tap the blue IPFX Team button at the bottom to come back.</p>
       <div class="h2">Inbox server</div><div class="list" id="health"><div class="row2"><span>Checking…</span></div></div>
       <div class="h2">Account</div><div class="list"><div class="row2"><span id="who">${esc(session?.user?.email || '')}</span></div><button class="row2 cell" type="button" id="signout" style="color:var(--red)"><span>Sign out</span></button></div>
       ${!standalone ? '<div class="h2">Install</div><div class="install">In Safari, tap Share, then <b>Add to Home Screen</b>. IPFX Team then opens full screen with its own icon.</div>' : ''}`;
