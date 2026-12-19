@@ -45,7 +45,7 @@
 .best .b .k{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#f5c84b}
 .best .b h3{margin:4px 0 6px;font-size:14px}
 .best .b .n{font-size:13px;color:var(--ink2);line-height:1.5}
-.best .b .n b{color:var(--green)}
+.best .b .n b{color:var(--green)}.best .b .n b.dn{color:var(--red)}.best .b .n b.mu{color:var(--ink2)}
 .rt{width:100%;border-collapse:collapse;font-size:12.5px}
 .rt th{text-align:left;font-weight:600;color:var(--ink3);padding:6px 8px;border-bottom:.5px solid var(--hair);white-space:nowrap}
 .rt td{padding:8px;border-bottom:.5px solid var(--hair);vertical-align:top}
@@ -327,7 +327,7 @@ dialog.ad .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
     el.innerHTML = `<h2 id="vdResH">Results: what each post brought in</h2>
       <p class="sub">Each post is compared with the same hours on up to 7 earlier days without a post. Green means more than usual.</p>
       ${best.length ? `<div class="best">${best.map((d, i) => `<div class="b"><div class="k">★ ${i === 0 ? 'Best post so far' : 'Also worked'}</div><h3>${titles(d)}</h3>
-        <div class="n">${t(d.start)}${d.videos.length > 1 ? ' · posted together' : ''}<br><b>${sign(d.signups.lift)} sign-ups</b> (${d.signups.after} vs usual ${d.signups.base}) · <b>${sign(d.firstTrades.lift)} first trades</b>${d.fromTikTok?.lift != null ? ` · <b>${sign(d.fromTikTok.lift)} visits from TikTok</b>` : ''}${q(d)}${d.spike ? '<br>A clear spike, well above normal ups and downs.' : ''}</div></div>`).join('')}</div>`
+        <div class="n">${t(d.start)}${d.videos.length > 1 ? ' · posted together' : ''}<br><b class="${cls(d.signups.lift)}">${sign(d.signups.lift)} sign-ups</b> (${d.signups.after} vs usual ${d.signups.base}) · <b class="${cls(d.firstTrades.lift)}">${sign(d.firstTrades.lift)} first trades</b>${d.fromTikTok?.lift != null ? ` · <b class="${cls(d.fromTikTok.lift)}">${sign(d.fromTikTok.lift)} visits from TikTok</b>` : ''}${q(d)}${d.spike ? '<br>A clear spike, well above normal ups and downs.' : ''}</div></div>`).join('')}</div>`
         : `<p class="sub">No post has clearly beaten a normal day yet${res.drops.some((d) => !d.enoughBase) ? ' (some posts are too recent or have too few quiet days before them to compare)' : ''}.</p>`}
       <div class="rwrap"><table class="rt"><thead><tr><th>Posted</th><th>Video</th><th>Sign-ups</th><th>Challenges started</th><th>First trades</th><th>Website visits</th><th>From TikTok</th><th>Of the new sign-ups</th></tr></thead><tbody>
       ${res.drops.map((d) => `<tr class="${res.best.includes(d.start) ? 'star' : ''}"><td>${t(d.start)}${d.counting ? `<br><span class="mu">first ${d.hours} h so far</span>` : d.cutByNext ? `<br><span class="mu">${d.hours} h (next post)</span>` : ''}</td>
