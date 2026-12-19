@@ -27,6 +27,22 @@
 .err{font-size:12px;color:var(--red)}
 .card a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .btn.go{background:var(--green);border-color:var(--green);color:#04110a;font-weight:650}
+.btn.blue{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:650}
+.vwrap{position:relative}
+.more{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:999px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;line-height:1;cursor:pointer;display:grid;place-items:center;z-index:2}
+.menu{position:absolute;top:54px;right:10px;z-index:3;min-width:190px;display:none;flex-direction:column;padding:6px;border-radius:12px;background:#1b1d22;border:.5px solid rgba(255,255,255,.14);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.menu.open{display:flex}
+.menu button{font:inherit;font-size:14px;text-align:left;padding:10px 12px;border:0;border-radius:8px;background:none;color:#eef0f4;cursor:pointer}
+.menu button:hover,.menu button:focus-visible{background:rgba(255,255,255,.08)}
+.menu button.danger{color:#ff8a8a}
+.adapt{font-size:12.5px;line-height:1.4;padding:8px 10px;border-radius:9px;background:rgba(37,99,235,.14);color:#b9ccff}
+.adapt.failed{background:rgba(239,68,68,.12);color:#ffb0b0}
+dialog.ad{width:min(520px,92vw);border:.5px solid var(--hair);border-radius:14px;background:var(--raised);color:var(--ink);padding:18px}
+dialog.ad::backdrop{background:rgba(0,0,0,.6)}
+dialog.ad h2{margin:0 0 6px;font-size:16px}
+dialog.ad p{margin:0 0 10px;font-size:13px;color:var(--ink2)}
+dialog.ad textarea{width:100%;box-sizing:border-box;min-height:140px;font:inherit;font-size:14px;padding:10px;border-radius:9px;border:.5px solid var(--hair);background:var(--bg, #0e0f12);color:var(--ink)}
+dialog.ad .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 </style>
 <script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
 <body><div class="os-app">
@@ -72,7 +88,7 @@
   function renderTikTok() {
     const t = data.tiktok;
     $('vdTikTok').innerHTML = !t.appReady
-      ? `<span><b>How to post:</b> open this page on your phone, tap <b>Post to TikTok</b> on a video, choose TikTok in the share menu, paste the caption (already copied) and post. Then tap <b>Mark posted</b>. <b>Save to phone</b> keeps a copy of the video (on iPhone, choose Save Video).</span>`
+      ? `<span><b>Drafts</b> saves the video to your camera roll with the caption copied (on iPhone, choose <b>Save Video</b>). <b>Post to TikTok</b> opens TikTok with the video. Tap <b>⋯</b> on a video to have Codex adapt it, copy the caption, mark it posted or reject it.</span>`
       : t.connected
         ? `<span>TikTok: <b>connected</b>${t.openId ? ' (' + esc(t.openId) + ')' : ''}</span><span>Drafts waiting to be posted: <b>${t.pendingDrafts} of ${t.maxPending}</b> in the last 24 hours</span>${t.refreshUntil ? `<span>Sign-in lasts until ${esc(when(t.refreshUntil))}</span>` : ''}<button class="btn sm" type="button" data-connect>Reconnect</button>`
         : `<span>TikTok: <b>not connected</b>. Approved videos wait here until you connect.</span><button class="btn sm go" type="button" data-connect>Connect TikTok</button>`;
@@ -84,29 +100,42 @@
     $('vdTabs').innerHTML = Object.keys(TABS).filter((k) => k !== 'sent' || data.tiktok.connected || count(k)).map((k) => `<button type="button" role="tab" aria-selected="${k === tab}" data-tab="${k}">${TAB_NAMES[k]} (${count(k)})</button>`).join('');
     const items = data.items.filter((x) => TABS[tab].includes(x.status));
     // keep cards that are being edited or playing: only rebuild when the list changed
-    const sig = items.map((x) => x.id + x.status + (x.error || '')).join('|');
+    const sig = items.map((x) => x.id + x.status + (x.error || '') + (x.adapt ? x.adapt.state : '')).join('|');
     if ($('vdGrid').dataset.sig === sig) return;
     $('vdGrid').dataset.sig = sig;
     $('vdGrid').innerHTML = items.length ? items.map((x) => {
       const canEdit = ['waiting', 'approved', 'failed', 'older'].includes(x.status);
       return `<article class="card" data-id="${esc(x.id)}">
-        ${x.video ? `<video src="${esc(x.video)}" controls playsinline preload="metadata"></video>` : '<div class="gone">Video removed from the server</div>'}
-        <div class="body"><div><span class="pill ${esc(x.status)}">${esc(LABEL[x.status] || x.status)}</span></div>
+        <div class="vwrap">${x.video ? `<video src="${esc(x.video)}" controls playsinline preload="metadata"></video>` : '<div class="gone">Video removed from the server</div>'}
+          ${OPEN.includes(x.status) || x.status === 'in_drafts' ? `<button class="more" type="button" data-more aria-label="More for this video" aria-haspopup="menu">⋯</button>
+          <div class="menu" role="menu">
+            ${OPEN.includes(x.status) ? `<button type="button" role="menuitem" data-adapt>Adapt with Codex…</button>` : ''}
+            <button type="button" role="menuitem" data-copy>Copy caption</button>
+            <button type="button" role="menuitem" data-act="posted">Mark posted</button>
+            ${OPEN.includes(x.status) ? `<button type="button" role="menuitem" class="danger" data-act="reject">Reject</button>` : ''}
+          </div>` : ''}</div>
+        <div class="body"><div><span class="pill ${esc(x.status)}">${esc(LABEL[x.status] || x.status)}</span>${x.adaptOf ? ' <span class="pill">Adapted</span>' : ''}</div>
+          ${adaptNote(x)}
           <h3>${esc(x.title)}</h3>
           <div class="meta">Arrived ${esc(when(x.addedAt))}${x.batch ? ' · ' + esc(x.batch) : ''}${x.sentAt ? ' · sent to drafts ' + esc(when(x.sentAt)) : ''}</div>
           <label class="meta" for="cap-${esc(x.id)}">Caption</label>
           <textarea id="cap-${esc(x.id)}" ${canEdit ? '' : 'readonly'} maxlength="2200">${esc(x.caption || '')}</textarea>
           ${x.error ? `<div class="err">${esc(x.error)}</div>` : ''}
           <div class="row">
-            ${OPEN.includes(x.status) && x.video ? `<button class="btn sm go" type="button" data-share>${files.has(x.id) ? 'Open share menu' : 'Post to TikTok'}</button>` : ''}
-            ${x.video ? (IOS ? `<button class="btn sm" type="button" data-save>Save to phone</button>` : `<a class="btn sm" href="${esc(x.video)}&dl=1" download>Save to phone</a>`) : ''}
-            <button class="btn sm" type="button" data-copy>Copy caption</button>
+            ${x.video && x.status !== 'replaced' ? `<button class="btn sm blue" type="button" data-drafts>${files.has(x.id) && !data.tiktok.connected ? 'Drafts: tap to save' : 'Drafts'}</button>` : ''}
+            ${OPEN.includes(x.status) && x.video ? `<button class="btn sm go" type="button" data-share>Post to TikTok</button>` : ''}
             ${canEdit ? `<button class="btn sm" type="button" data-act="caption">Save caption</button>` : ''}
-            ${[...OPEN, 'in_drafts'].includes(x.status) ? `<button class="btn sm" type="button" data-act="posted">Mark posted</button>` : ''}
-            ${data.tiktok.connected && ['waiting', 'failed', 'older'].includes(x.status) ? `<button class="btn sm" type="button" data-act="approve">${x.status === 'failed' ? 'Try drafts again' : 'Send to drafts'}</button>` : ''}
-            ${OPEN.includes(x.status) ? `<button class="btn sm" type="button" data-act="reject">Reject</button>` : ''}</div>
+            ${x.status === 'replaced' && x.video ? `<button class="btn sm" type="button" data-copy>Copy caption</button>` : ''}</div>
         </div></article>`;
     }).join('') : `<div class="muted">Nothing here.</div>`;
+  }
+  function adaptNote(x) {
+    const a = x.adapt; if (!a || a.state === 'arrived') return x.adaptText ? `<div class="adapt">Adapted by Codex: “${esc(x.adaptText)}”</div>` : '';
+    const what = `“${esc(a.text)}”`;
+    if (a.state === 'requested') return `<div class="adapt">Sent to Codex: ${what}. It starts within 5 minutes while your PC is on.</div>`;
+    if (a.state === 'working') return `<div class="adapt">Codex is adapting this video: ${what}. The new version replaces this one when it is finished.</div>`;
+    if (a.state === 'done') return `<div class="adapt">Codex has finished ${what}. The new version arrives here within a few minutes.</div>`;
+    return `<div class="adapt failed">Codex could not adapt it${a.note ? ': ' + esc(a.note) : ''}. Tap ⋯ to try again.</div>`;
   }
   async function load() {
     if (busy || stopped) return; busy = true;
@@ -120,6 +149,10 @@
   function tick() { if (last && !stopped) T.status('Updated ' + Math.round((Date.now() - last) / 1000) + ' seconds ago'); }
   document.addEventListener('click', async (e) => {
     const tb = e.target.closest('[data-tab]'); if (tb && data) { tab = tb.dataset.tab; $('vdGrid').dataset.sig = ''; render(); return; }
+    const mo = e.target.closest('[data-more]');
+    document.querySelectorAll('.menu.open').forEach((m) => { if (!mo || m !== mo.nextElementSibling) m.classList.remove('open'); });
+    if (mo) { mo.nextElementSibling.classList.toggle('open'); return; }
+    if (e.target.closest('[data-adapt]')) { openAdapt(e.target.closest('.card')); return; }
     if (e.target.closest('[data-connect]')) {
       try { const { r, j } = await call('/team/tiktok/connect'); if (r.ok && j?.url) location.href = j.url; else T.status('TikTok app keys are not on the server yet'); } catch { /* shown */ }
       return;
@@ -128,7 +161,7 @@
     const ta = card.querySelector('textarea');
     if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(ta.value); T.status('Caption copied'); } catch { ta.select(); } return; }
     const sh = e.target.closest('[data-share]'); if (sh) { share(card, sh, ta); return; }
-    const sv = e.target.closest('[data-save]'); if (sv) { share(card, sv, ta, true); return; }
+    const dr = e.target.closest('[data-drafts]'); if (dr) { drafts(card, dr, ta); return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const action = b.dataset.act;
     if (action === 'approve' && !confirm('Send this video to your TikTok drafts?')) return;
@@ -139,12 +172,14 @@
       const { r, j } = await call('/team/content/action', { method: 'POST', body: JSON.stringify({ id: card.dataset.id, action, caption: ta.readOnly ? undefined : ta.value }) });
       T.status(r.ok ? ({ approve: 'Approved: it goes to your TikTok drafts in turn', reject: 'Rejected', posted: 'Marked as posted', caption: 'Caption saved' })[action] : 'Not saved: ' + (j?.error || r.status));
       if (r.ok && ['posted', 'reject'].includes(action)) files.delete(card.dataset.id);
+      card.querySelector('.menu')?.classList.remove('open');
       $('vdGrid').dataset.sig = ''; await load();
     } catch { /* shown */ } finally { b.disabled = false; }
   });
   // Post to TikTok: fetch the video once (with progress), then hand it to the phone's share menu with the caption copied.
   // Phones only allow the share menu straight after a tap, so a slow download asks for one more tap.
-  async function share(card, btn, ta, save = false) {
+  async function share(card, btn, ta, mode = 'post') {
+    const save = mode === 'save';
     const id = card.dataset.id, it = data.items.find((x) => x.id === id); if (!it) return;
     let file = files.get(id), fresh = false;
     if (!file) {
@@ -156,18 +191,18 @@
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) btn.textContent = 'Getting video… ' + Math.round(got / total * 100) + '%'; }
         const name = (it.title || 'ipfx-video').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) + '.mp4';
         file = new File(parts, name, { type: 'video/mp4' }); files.set(id, file); fresh = true;
-      } catch (err) { T.status('Could not get the video: ' + err.message); btn.textContent = save ? 'Save to phone' : 'Post to TikTok'; return; }
+      } catch (err) { T.status('Could not get the video: ' + err.message); btn.textContent = save ? 'Drafts' : 'Post to TikTok'; return; }
       finally { btn.disabled = false; }
     }
     const cap = ta.value;
-    if (!save) navigator.clipboard?.writeText(cap).catch(() => {});
+    navigator.clipboard?.writeText(cap).catch(() => {});
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
-        T.status(save ? 'Saved if you chose Save Video: it is in Photos.' : 'Shared. After posting on TikTok, tap Mark posted.');
-        btn.textContent = save ? 'Save to phone' : 'Share again';
+        T.status(save ? 'If you chose Save Video, it is in your camera roll. Caption copied.' : 'Shared. After posting on TikTok, tap ⋯ then Mark posted.');
+        btn.textContent = save ? 'Drafts' : 'Share again';
       } catch (err) {
-        if (err.name === 'NotAllowedError' || fresh) { btn.textContent = save ? 'Tap again to save' : 'Open share menu'; T.status(save ? 'Video ready: tap again, then Save Video' : 'Video ready: tap Open share menu (caption copied)'); }
+        if (err.name === 'NotAllowedError' || fresh) { btn.textContent = save ? 'Drafts: tap to save' : 'Open share menu'; T.status(save ? 'Video ready: tap Drafts again, then Save Video' : 'Video ready: tap Open share menu (caption copied)'); }
         else if (err.name !== 'AbortError') T.status('Share menu failed: ' + err.message);
       }
       return;
@@ -177,6 +212,46 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     T.status('Video saved and caption copied. Post it on TikTok, then tap Mark posted.');
   }
+  // Drafts: with TikTok connected the video goes to TikTok drafts; otherwise it is saved to the phone's camera roll (iPhone: the
+  // share menu's Save Video; other phones download it) with the caption copied, ready to post from TikTok later.
+  async function drafts(card, btn, ta) {
+    const it = data.items.find((x) => x.id === card.dataset.id); if (!it) return;
+    if (data.tiktok.connected) {
+      if (!confirm('Send this video to your TikTok drafts?')) return;
+      btn.disabled = true;
+      try { const { r, j } = await call('/team/content/action', { method: 'POST', body: JSON.stringify({ id: it.id, action: 'approve', caption: ta.readOnly ? undefined : ta.value }) });
+        T.status(r.ok ? 'Going to your TikTok drafts. The caption comes to your phone to paste.' : 'Not sent: ' + (j?.error || r.status)); $('vdGrid').dataset.sig = ''; await load();
+      } catch { /* shown */ } finally { btn.disabled = false; }
+      return;
+    }
+    if (IOS) return share(card, btn, ta, 'save');
+    navigator.clipboard?.writeText(ta.value).catch(() => {});
+    const a = document.createElement('a'); a.href = it.video + '&dl=1'; a.download = ''; document.body.append(a); a.click(); a.remove();
+    T.status('Saving to your phone (Downloads / gallery). Caption copied.');
+  }
+  const dlg = document.createElement('dialog'); dlg.className = 'ad';
+  dlg.innerHTML = `<form method="dialog"><h2>Adapt with Codex</h2><p id="adFor"></p>
+    <label class="meta" for="adText">What should Codex change? Be as specific as you like.</label>
+    <textarea id="adText" maxlength="2000" placeholder="e.g. Make the first 2 seconds punchier, cut the pause after the intro, make the music quieter and end on the IPFX logo for longer."></textarea>
+    <p style="margin-top:8px">Codex makes a new version on your PC (it can take a while). When it is finished, it takes this video's place here and your phone gets a push.</p>
+    <div class="row"><button class="btn sm" value="cancel" type="submit">Cancel</button><button class="btn sm blue" id="adSend" value="send" type="submit">Send to Codex</button></div></form>`;
+  document.body.append(dlg);
+  let adCard = null;
+  function openAdapt(card) {
+    adCard = card; const it = data.items.find((x) => x.id === card.dataset.id);
+    $('adFor').textContent = it ? it.title : ''; $('adText').value = '';
+    dlg.showModal(); $('adText').focus();
+  }
+  dlg.addEventListener('close', async () => {
+    if (dlg.returnValue !== 'send' || !adCard) return;
+    const text = $('adText').value.trim(); if (text.length < 3) { T.status('Write what Codex should change'); return; }
+    const ta = adCard.querySelector('textarea');
+    try {
+      const { r, j } = await call('/team/content/action', { method: 'POST', body: JSON.stringify({ id: adCard.dataset.id, action: 'adapt', text, caption: ta && !ta.readOnly ? ta.value : undefined }) });
+      T.status(r.ok ? 'Sent to Codex' : 'Not sent: ' + ({ already_adapting: 'Codex is already adapting this video', not_open: 'this video can no longer be changed' }[j?.error] || j?.error || r.status));
+      $('vdGrid').dataset.sig = ''; await load();
+    } catch { /* shown */ }
+  });
   $('refreshBtn').addEventListener('click', () => { $('vdGrid').dataset.sig = ''; load(); });
   setInterval(() => { if (!document.hidden) load(); }, 30000);
   setInterval(tick, 1000);

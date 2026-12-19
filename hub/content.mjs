@@ -85,6 +85,22 @@ export class ContentQueue {
   push(title, body, priority = 'default', tags = 'clapper') { if (this.pushImpl) Promise.resolve(this.pushImpl(title, body, priority, tags)).catch(() => {}); }
 
   // New videos from the PC: a .json (title, caption, source file) next to its .mp4. The .json is written last.
+  // Status notes the PC writes while Codex works: dir/adapt-status/<req>.json {req, state: working|done|failed, note}
+  scanAdapt() {
+    const d = join(this.dir, 'adapt-status'); let names = [];
+    try { names = fs.readdirSync(d).filter((x) => /^[a-f0-9]{12}\.json$/.test(x)); } catch { return 0; }
+    let n = 0;
+    for (const f of names) {
+      let m = null; try { m = JSON.parse(fs.readFileSync(join(d, f), 'utf8')); } catch { /* half written: next time */ continue; }
+      try { fs.unlinkSync(join(d, f)); } catch { /* ignore */ }
+      const req = f.slice(0, 12), it = this.s.items.find((x) => x.adapt?.req === req); if (!it) continue;
+      const state = ['working', 'done', 'failed'].includes(m?.state) ? m.state : null; if (!state || it.adapt.state === 'arrived') continue;
+      Object.assign(it.adapt, { state, note: clean(m.note, 300), stateAt: this.now() }); n++;
+      if (state === 'failed') { this.push('Codex could not adapt a video', `${it.title}\n${clean(m.note, 200) || 'No reason given'}\nThe original is still on the page: ${this.pageUrl}`); try { fs.unlinkSync(join(this.dir, 'adapt', req + '.json')); } catch { /* ignore */ } }
+    }
+    if (n) this.save();
+    return n;
+  }
   scanIncoming() {
     const inc = join(this.dir, 'incoming'); let names = [];
     try { names = fs.readdirSync(inc); } catch { return 0; }
@@ -98,11 +114,19 @@ export class ContentQueue {
       if (this.s.items.some((x) => x.key === key)) { try { fs.unlinkSync(mp4); fs.unlinkSync(meta); } catch { /* ignore */ } continue; }
       const id = randomBytes(6).toString('hex');
       try { fs.mkdirSync(join(this.dir, 'videos'), { recursive: true }); fs.renameSync(mp4, this.videoPath(id)); fs.unlinkSync(meta); } catch (e) { this.log('content move failed', String(e)); continue; }
-      const file = clean(m.file || basename(mp4), 200), done = Date.parse(m.completedAt || '');
+      const file = clean(m.file || basename(mp4), 200), done = Date.parse(m.completedAt || ''), adaptOf = /^[a-f0-9]{12}$/.test(m.adaptOf || '') ? m.adaptOf : null;
       const it = { id, key, title: clean(m.title || base, 160), caption: clean(m.caption, 2200), batch: clean(m.batch, 120), file,
         slug: clean(m.slug, 80).toLowerCase().replace(/[^a-z0-9-]/g, '') || slugOf(file), completedAt: Number.isFinite(done) ? done : this.now(),
-        size: st.size, addedAt: this.now(), status: 'waiting' };
+        size: st.size, addedAt: this.now(), status: 'waiting', ...(adaptOf ? { adaptOf } : {}) };
       this.s.items.push(it); added.push(it);
+      // an adaptation takes the place of the video it was made from, whatever Codex named the file
+      const orig = adaptOf && this.s.items.find((x) => x.adapt?.req === adaptOf);
+      if (orig) {
+        Object.assign(orig.adapt, { state: 'arrived', newId: id, stateAt: this.now() });
+        if (OPEN_STATES.includes(orig.status)) Object.assign(orig, { status: 'replaced', replacedBy: id, decidedAt: this.now() });
+        it.slug = orig.slug || it.slug; it.adaptText = orig.adapt.text;
+        try { fs.unlinkSync(join(this.dir, 'adapt', adaptOf + '.json')); } catch { /* ignore */ }
+      }
       this.log('content new', id, it.title);
     }
     if (!added.length) return 0;
@@ -110,6 +134,11 @@ export class ContentQueue {
     this.save();
     const fresh = added.filter((x) => x.status !== 'replaced');
     if (!fresh.length) return added.length;
+    const adapted = fresh.filter((x) => x.adaptOf);
+    if (adapted.length === fresh.length) {
+      this.push(adapted.length === 1 ? 'Adapted video ready' : `${adapted.length} adapted videos ready`, adapted.map((x) => '- ' + x.title).join('\n') + `\nIt has taken the original's place: ${this.pageUrl}`);
+      return added.length;
+    }
     // one push per pick-up, however many arrived together
     const upd = fresh.filter((x) => replaced.some((r) => r.replacedBy === x.id)).length;
     const note = upd ? (upd === fresh.length ? ' (new versions of videos already on the page)' : (upd === 1 ? ' (1 replaces an earlier version)' : ` (${upd} replace earlier versions)`)) : '';
@@ -152,11 +181,26 @@ export class ContentQueue {
     return out;
   }
   // approve | reject | caption | retry. Approve only queues; the sender uploads in turn.
-  act(id, action, caption, who) {
+  act(id, action, caption, who, text = null) {
     const it = this.item(id); if (!it) return { ok: false, error: 'not_found' };
     if (caption != null) { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; it.caption = clean(caption, 2200); }
     if (action === 'approve') { if (!['waiting', 'failed', 'rejected', 'older'].includes(it.status)) return { ok: false, error: 'not_waiting' }; Object.assign(it, { status: 'approved', decidedAt: this.now(), decidedBy: who, error: null }); }
     else if (action === 'reject') { if (!['waiting', 'approved', 'failed', 'older'].includes(it.status)) return { ok: false, error: 'already_sent' }; Object.assign(it, { status: 'rejected', decidedAt: this.now(), decidedBy: who }); }
+    // adapt: the owner's change request goes to Codex on the PC (content-sync.ps1 reads dir/adapt over SSH); the adapted
+    // render comes back through incoming with adaptOf = the request id and takes this video's place
+    else if (action === 'adapt') {
+      const want = clean(text, 2000).trim();
+      if (want.length < 3) return { ok: false, error: 'say_what_to_change' };
+      if (!OPEN_STATES.includes(it.status)) return { ok: false, error: 'not_open' };
+      if (it.adapt && ['requested', 'working'].includes(it.adapt.state)) return { ok: false, error: 'already_adapting' };
+      const req = randomBytes(6).toString('hex');
+      const job = { req, itemId: it.id, key: it.key, batch: it.batch, file: it.file, title: it.title, caption: it.caption, slug: it.slug, text: want, at: new Date(this.now()).toISOString() };
+      try { fs.mkdirSync(join(this.dir, 'adapt'), { recursive: true }); fs.writeFileSync(join(this.dir, 'adapt', req + '.json'), JSON.stringify(job), { mode: 0o640 }); }
+      catch (e) { this.log('content adapt write failed', String(e)); return { ok: false, error: 'server_write_failed' }; }
+      it.adapt = { req, text: want, at: this.now(), state: 'requested', by: who };
+      this.save(); this.log('content adapt', id, req);
+      return { ok: true, item: it };
+    }
     // posted: the owner shared it from their phone and posted it in the TikTok app themselves
     else if (action === 'posted') { if (!['waiting', 'approved', 'failed', 'older', 'in_drafts'].includes(it.status)) return { ok: false, error: 'not_open' }; Object.assign(it, { status: 'posted', decidedAt: this.now(), decidedBy: who, postedBy: 'phone', error: null }); }
     else if (action !== 'caption') return { ok: false, error: 'bad_action' };
@@ -263,9 +307,9 @@ export class ContentQueue {
   start() {
     this.load(); this.readEnv();
     if (this.reconcile().length) this.save();
-    try { fs.mkdirSync(join(this.dir, 'incoming'), { recursive: true }); fs.mkdirSync(join(this.dir, 'videos'), { recursive: true }); } catch { /* checked at scan */ }
+    for (const d of ['incoming', 'videos', 'adapt', 'adapt-status']) try { fs.mkdirSync(join(this.dir, d), { recursive: true }); } catch { /* checked at scan */ }
     setInterval(() => this.readEnv(), 60_000).unref();
-    setInterval(() => this.scanIncoming(), 30_000).unref();
+    setInterval(() => { this.scanIncoming(); this.scanAdapt(); }, 30_000).unref();
     setInterval(() => this.sendNext().catch(() => {}), 5 * 60_000).unref();
     setInterval(() => this.checkSent().catch(() => {}), 15 * 60_000).unref();
     setInterval(() => this.tidy(), 6 * 3600_000).unref();

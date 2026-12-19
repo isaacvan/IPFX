@@ -206,7 +206,7 @@ const server = http.createServer(async (req, res) => {
     if (req.url === '/team/content/action') {
       const a = await teamAccess(req, res, ['POST']); if (!a) return;
       let b = {}; try { b = JSON.parse(await readBody(req, 16 * 1024) || '{}'); } catch { return a.reply(400, { ok: false, error: 'bad_body' }); }
-      const r = content.act(String(b.id || ''), String(b.action || ''), typeof b.caption === 'string' ? b.caption : null, a.uid);
+      const r = content.act(String(b.id || ''), String(b.action || ''), typeof b.caption === 'string' ? b.caption : null, a.uid, typeof b.text === 'string' ? b.text : null);
       return a.reply(r.ok ? 200 : 409, r);
     }
     if (req.url === '/team/tiktok/connect') {

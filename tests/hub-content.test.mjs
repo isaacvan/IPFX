@@ -129,6 +129,33 @@ test('a newer finished version of a film replaces the one waiting; posted ones a
   assert.equal(q.s.items.find((x) => x.key === 'c/1').status, 'replaced'); assert.equal(n1.status, 'waiting'); assert.equal(pushes.length, before);
 });
 
+test('adapt: the request is written for the PC, status notes are read, and the adapted render takes the original\'s place', () => {
+  const { q, pushes, add, dir } = setup();
+  add('a__1', { key: 'a/1', title: 'Obsess', file: '01-Obsess-Over-The-Process-Portrait-Upload.mp4', completedAt: '2026-12-18T06:00:00Z' }); q.scanIncoming();
+  const orig = q.s.items[0];
+  assert.equal(q.act(orig.id, 'adapt', null, 'owner', 'x').ok, false);                       // too short
+  const r = q.act(orig.id, 'adapt', null, 'owner', 'Make the hook faster and the music quieter');
+  assert.equal(r.ok, true); const req = orig.adapt.req;
+  const job = JSON.parse(fs.readFileSync(path.join(dir, 'adapt', req + '.json'), 'utf8'));
+  assert.equal(job.text, 'Make the hook faster and the music quieter'); assert.equal(job.file, orig.file);
+  assert.equal(q.act(orig.id, 'adapt', null, 'owner', 'again please').error, 'already_adapting');
+  fs.mkdirSync(path.join(dir, 'adapt-status'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'adapt-status', req + '.json'), JSON.stringify({ req, state: 'working' }));
+  assert.equal(q.scanAdapt(), 1); assert.equal(orig.adapt.state, 'working'); assert.equal(orig.status, 'waiting');
+  const before = pushes.length;
+  add('b__1', { key: 'b/1', title: 'Obsess (adapted)', file: '01-Obsess-Faster-Portrait-Upload.mp4', completedAt: '2026-12-19T06:00:00Z', adaptOf: req }); q.scanIncoming();
+  const neu = q.s.items.find((x) => x.key === 'b/1');
+  assert.equal(orig.status, 'replaced'); assert.equal(orig.replacedBy, neu.id); assert.equal(neu.status, 'waiting'); assert.equal(neu.slug, orig.slug);
+  assert.equal(pushes.length, before + 1); assert.equal(pushes.at(-1).t, 'Adapted video ready');
+  assert.ok(!fs.existsSync(path.join(dir, 'adapt', req + '.json')));
+  // a failed adaptation tells the phone and leaves the original open
+  add('c__1', { key: 'c/1', title: 'Loss', file: '02-Loss-Is-Feedback-Portrait-Upload.mp4' }); q.scanIncoming();
+  const l = q.s.items.find((x) => x.key === 'c/1'); q.act(l.id, 'adapt', null, 'owner', 'Shorter please');
+  fs.writeFileSync(path.join(dir, 'adapt-status', l.adapt.req + '.json'), JSON.stringify({ state: 'failed', note: 'render error' }));
+  q.scanAdapt(); assert.equal(l.adapt.state, 'failed'); assert.equal(l.status, 'waiting'); assert.match(pushes.at(-1).b, /render error/);
+  assert.equal(q.act(l.id, 'adapt', null, 'owner', 'Try again shorter').ok, true);
+});
+
 test('TikTok sign-in: only a fresh state from the page is accepted; no app keys means no link', async () => {
   const { q, replies, calls } = setup();
   const url = new URL(q.connectUrl('owner'));
