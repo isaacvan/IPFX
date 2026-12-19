@@ -1,0 +1,13 @@
+{
+  "name": "ipfx-inbox",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "IPFX Team inbox: receives copies of IPFX emails, drafts replies for the owner to approve, sends them through SES",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
+    "mailparser": "3.15.5",
+    "smtp-server": "3.22.0"
+  }
+}

@@ -1,0 +1,35 @@
+[Unit]
+Description=IPFX Team inbox (receives IPFX emails on port 25, drafts replies for the owner, sends approved replies)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ipfxhub
+WorkingDirectory=/opt/ipfx-mail/hub
+EnvironmentFile=/etc/ipfx-hub.env
+EnvironmentFile=/etc/ipfx-mail.env
+EnvironmentFile=-/etc/ipfx-watchdog.env
+EnvironmentFile=/etc/ipfx-inbox.env
+Environment=INBOX_TLS_DIR=/run/ipfx-inbox
+# Copy Caddy's Let's Encrypt certificate for STARTTLS (as root, before dropping to ipfxhub). The weekly restart below picks up renewals.
+ExecStartPre=+/bin/sh -c 'd=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/hub.ipfxcapital.com; cp "$d/hub.ipfxcapital.com.crt" "$d/hub.ipfxcapital.com.key" /run/ipfx-inbox/ && chown ipfxhub /run/ipfx-inbox/* && chmod 600 /run/ipfx-inbox/*'
+ExecStart=/usr/local/bin/node /opt/ipfx-mail/hub/inbox.mjs serve
+Restart=always
+RestartSec=5
+RuntimeMaxSec=7d
+RuntimeDirectory=ipfx-inbox
+RuntimeDirectoryMode=0700
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+Nice=10
+MemoryMax=300M
+CPUQuota=30%
+StateDirectory=ipfx-inbox
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
