@@ -107,7 +107,7 @@
     top.classList.toggle('sub', !!back);
     topRow.innerHTML = back
       ? `<button class="iconbtn back" type="button" id="backBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>${esc(back.label)}</button><h1>${esc(title)}</h1>${right || '<span class="spacer"></span>'}`
-      : `${TAB[curTab] ? ic(TAB[curTab][0], TAB[curTab][1], true) : ''}<h1>${esc(title)}</h1>${right}`;
+      : `<div class="ttl"><div class="eyebrow">IPFX Team · ${esc(ukFmt({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date()))}</div><h1>${esc(title)}</h1></div>${right}`;
     if (back) $('backBtn').addEventListener('click', () => { if (history.length > 1 && back.history) history.back(); else location.hash = back.hash; });
     document.title = title + ' · IPFX Team';
   }
@@ -378,7 +378,11 @@
       if (requested) att.push([`${requested} payout request${requested === 1 ? '' : 's'} waiting`, 'Approve or void each request', '/admin.html', '', 'money', 'green']);
       if (noGo) att.push([`${noGo} trader${noGo === 1 ? '' : 's'} flagged risk no-go`, 'Review before any book change', '/admin.html', '', 'warn', 'red']);
       if (newFb) att.push([`${newFb} new feedback message${newFb === 1 ? '' : 's'}`, 'From the website', '/team-feedback.html', '', 'chat', 'violet']);
-      main.innerHTML = `<div class="grid">
+      const hr = Number(ukFmt({ hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+      const greet = hr < 5 ? 'Late night' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+      main.innerHTML = `<div class="hero-card"><div class="hc-k">${greet}</div><div class="hc-v">${att.length ? `${att.length} thing${att.length === 1 ? '' : 's'} need${att.length === 1 ? 's' : ''} you` : 'All clear'}</div>
+          <div class="hc-s"><span class="pulse ${halted ? 'off' : ''}"></span>Trading ${halted ? 'paused' : 'running'} · ${num(f.active ?? 0)} active traders${ib ? ` · ${num(waiting)} email${waiting === 1 ? '' : 's'} waiting` : ''}</div></div>
+        <div class="grid">
           <div class="stat c-blue"><div class="k">Traders</div><div class="v">${num(f.accounts_total ?? traders.length)}</div><div class="s">${num(f.active ?? 0)} active · ${num(inProfit)} in profit</div></div>
           <div class="stat ${Number(f.net_trader_pnl) < 0 ? 'c-red' : 'c-green'}"><div class="k">Net trader P&amp;L</div><div class="v ${Number(f.net_trader_pnl) < 0 ? 'bad' : 'good'}">${usd(f.net_trader_pnl || 0)}</div><div class="s">${Number(f.net_trader_pnl) < 0 ? 'Traders behind the firm' : 'Traders ahead of the firm'}</div></div>
           <div class="stat c-amber"><div class="k">Owed to traders</div><div class="v">${usd(f.payout_liability || 0)}</div><div class="s">${usd(f.total_paid || 0)} paid to date</div></div>
