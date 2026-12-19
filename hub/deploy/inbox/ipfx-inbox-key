@@ -1,0 +1,14 @@
+#!/bin/sh
+# Owner runs: sudo ipfx-inbox-key   (asks for the Claude API key without showing it, saves it for ipfx-inbox, restarts)
+set -e
+printf 'Paste the Claude API key (it will not show), then press Enter: '
+stty -echo; read -r KEY; stty echo; echo
+case "$KEY" in sk-ant-*) ;; *) echo "That does not look like a Claude API key (it starts with sk-ant-). Nothing changed."; exit 1;; esac
+umask 077
+grep -v '^ANTHROPIC_API_KEY=' /etc/ipfx-inbox.env > /etc/ipfx-inbox.env.new || true
+printf 'ANTHROPIC_API_KEY=%s\n' "$KEY" >> /etc/ipfx-inbox.env.new
+mv /etc/ipfx-inbox.env.new /etc/ipfx-inbox.env
+systemctl restart ipfx-inbox
+sleep 2
+curl -s http://127.0.0.1:8083/inbox/health; echo
+echo "Saved. Drafting is on if it says \"claude\":true above."
