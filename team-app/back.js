@@ -7,7 +7,7 @@
     if (document.getElementById('ipfxTeamBack')) return;
     const a = document.createElement('a');
     a.id = 'ipfxTeamBack'; a.href = '/team-app/#more'; a.textContent = '‹ IPFX Team';
-    a.style.cssText = 'position:fixed;left:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:2147483000;background:#2563eb;color:#fff;padding:11px 16px;border-radius:999px;font:600 15px/1 -apple-system,BlinkMacSystemFont,sans-serif;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.45)';
+    a.style.cssText = 'position:fixed;left:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:2147483000;background:linear-gradient(135deg,#0a5cff,#00b8ff);color:#fff;padding:11px 16px;border-radius:999px;font:600 14px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-decoration:none;box-shadow:0 0 20px rgba(0,160,255,.55),inset 0 0 0 1px rgba(255,255,255,.2)';
     document.body.appendChild(a);
   };
   if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);

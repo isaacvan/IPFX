@@ -107,7 +107,7 @@
   }
   function status(text) { const el = document.getElementById('osStatus'); if (el) el.textContent = text; }
 
-  { const s = document.createElement('script'); s.src = '/team-app/back.js?v=1'; s.defer = true; document.head.appendChild(s); }
+  { const s = document.createElement('script'); s.src = '/team-app/back.js?v=2'; s.defer = true; document.head.appendChild(s); }
 
   window.TeamOS = { sb, admin, ladder, book, brain, e8, population, mount, badge, status, toast, sheet, esc, usd, ukTime };
 })();

@@ -91,7 +91,7 @@
     clearInterval(timer); timer = null; gen++;
     const [name, id] = (location.hash.slice(1) || 'inbox').split('/');
     setBar('');
-    const views = { inbox: Inbox, msg: Message, reply: Reply, today: Today, stages: Stages, more: More };
+    const views = { inbox: Inbox, msg: Message, reply: Reply, today: Today, results: Results, stages: Stages, more: More };
     view = views[name] || Inbox;
     setTab({ msg: 'inbox', reply: 'inbox' }[name] || name);
     scrollTo(0, 0);
@@ -356,6 +356,43 @@
     timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 60000);
   }
 
+  // ---------- Results: what each TikTok post brought in (hub /team/videos/impact, hub/video-impact.mjs) ----------
+  async function Results(_, g) {
+    header({ title: 'Results', right: refreshBtn });
+    const sign = (v) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 10) / 10);
+    const tone = (v) => v == null ? '' : v > 0.05 ? 'good' : v < -0.05 ? 'bad' : '';
+    const when = (s) => ukFmt({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(s * 1000);
+    const titles = (d) => d.videos.map((v) => esc(v.title || 'Video')).join(' + ');
+    const metric = (label, m) => `<div class="m"><div class="k">${label}</div>${!m ? '<div class="v dim">—</div><div class="s">not counted yet</div>'
+      : m.base == null ? `<div class="v">${num(m.after)}</div><div class="s">too new to compare</div>`
+      : `<div class="v ${tone(m.lift)}">${sign(m.lift)}</div><div class="s">${num(m.after)} vs usual ${m.base}</div>`}</div>`;
+    const load = async () => {
+      const r = await hub('/team/videos/impact');
+      if (!live(g)) return;
+      if (!r.drops.length) {
+        main.innerHTML = `<div class="hero"><div class="hero-k">No posts tracked yet</div><p>After you post a video on TikTok, open <b>Videos</b> (in More), tap <b>⋯</b> on it, then <b>Mark posted</b> and give the time.</p><p>From then on, every post shows here: how many people signed up, started a challenge and placed their first trade in the 24 hours after it, against a normal day. Your best posts light up.</p></div>
+          <a class="btn primary block" href="/workspace/videos.html">Open Videos</a>`;
+        return;
+      }
+      const best = r.drops.filter((d) => r.best.includes(d.start)).sort((a, b) => b.score - a.score);
+      const q = (d) => d.quality.after.n ? `<div class="q">${num(d.quality.after.n)} new ${d.quality.after.n === 1 ? 'person' : 'people'} · <b>${d.quality.after.tradedPct}%</b> traded${d.quality.base.n ? ` <span>(usual ${d.quality.base.tradedPct}%)</span>` : ''} · <b>${d.quality.after.returnedPct}%</b> came back${d.quality.base.n ? ` <span>(usual ${d.quality.base.returnedPct}%)</span>` : ''}</div>` : '';
+      const post = (d, star) => `<div class="post${star ? ' star' : ''}">
+          <div class="ph"><span class="pt">${esc(when(d.start))}</span>${d.counting ? `<span class="chip blue">live · ${d.hours} h</span>` : d.spike ? '<span class="chip green">spike</span>' : ''}${star ? '<span class="chip gold">★ top</span>' : ''}</div>
+          <div class="pv">${titles(d)}</div>${d.videos.length > 1 ? `<div class="s">${d.videos.length} videos posted together share these numbers</div>` : ''}
+          <div class="mg">${metric('Sign-ups', d.signups)}${metric('First trades', d.firstTrades)}${metric('TikTok visits', d.fromTikTok)}${metric('Challenges', d.challenges)}</div>${q(d)}</div>`;
+      main.innerHTML = (best.length ? `<div class="h2" style="margin-top:6px">Best posts</div>${best.map((d, i) => `<div class="best"><div class="bk">${i === 0 ? '★ Best post so far' : '★ Also worked'}</div><div class="bt">${titles(d)}</div>
+            <div class="bn"><span class="${tone(d.signups.lift)}">${sign(d.signups.lift)}</span><small>sign-ups</small></div>
+            <div class="bs">${num(d.signups.after)} vs usual ${d.signups.base} · <span class="${tone(d.firstTrades.lift)}">${sign(d.firstTrades.lift)} first trades</span>${d.fromTikTok?.lift != null ? ` · <span class="${tone(d.fromTikTok.lift)}">${sign(d.fromTikTok.lift)} TikTok visits</span>` : ''}</div>
+            <div class="bs dim">${esc(when(d.start))}${d.spike ? ' · a clear spike' : ''}</div></div>`).join('')}`
+          : `<div class="hero"><div class="hero-k">No clear winner yet</div><p>No post has clearly beaten a normal day so far${r.drops.some((d) => !d.enoughBase) ? '. Some are too new to compare' : ''}.</p></div>`)
+        + `<div class="h2">Every post</div>${r.drops.map((d) => post(d, r.best.includes(d.start))).join('')}
+        <p class="note">Each post is compared over the next 24 hours with the same hours on up to 7 earlier days without a post. Green is more than usual. "First trades" counts anyone placing their first challenge trade. "Came back" means trading on 2+ days in the first week. Videos posted within 2 hours of each other share one result. Post about 2 hours apart to tell them apart. TikTok views are not available here; website visits are counted without cookies from 19 Dec.</p>`;
+    };
+    $('refresh').onclick = () => load().then(() => toast('Updated')).catch((x) => toast(x.message, true));
+    await load();
+    timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 300000);
+  }
+
   // ---------- Stages ----------
   async function Stages(_, g) {
     header({ title: 'Stages', right: refreshBtn });
@@ -404,7 +441,7 @@
       ['Treasury', '/workspace/treasury.html'], ['Costs', '/workspace/costs.html'], ['Flip test', '/workspace/flip.html'], ['Videos', '/workspace/videos.html'], ['Settings', '/workspace/settings.html'], ['Admin', '/admin.html']];
     main.innerHTML = `<div class="h2" style="margin-top:6px">Full workspace</div>
       <div class="list">${pages.map(([l, h]) => `<a class="row2" href="${h}"><span>${esc(l)}</span></a>`).join('')}</div>
-      <p class="note">These open the full desktop pages. Tap the blue IPFX Team button at the bottom to come back.</p>
+      <p class="note">These open the full desktop pages. Tap the glowing IPFX Team button at the bottom to come back.</p>
       <div class="h2">Inbox server</div><div class="list" id="health"><div class="row2"><span>Checking…</span></div></div>
       <div class="h2">Account</div><div class="list"><div class="row2"><span id="who">${esc(session?.user?.email || '')}</span></div><button class="row2 cell" type="button" id="signout" style="color:var(--red)"><span>Sign out</span></button></div>
       ${!standalone ? '<div class="h2">Install</div><div class="install">In Safari, tap Share, then <b>Add to Home Screen</b>. IPFX Team then opens full screen with its own icon.</div>' : ''}`;
@@ -444,6 +481,7 @@
       if (path.startsWith('/team/stages')) return { ok: true, month: new Date().toISOString().slice(0, 7), joined: Array(212).fill({ email: 'new@example.com', name: 'New Trader', at: t(90) }), passed: [{ email: 'thejoy@example.com', name: 'Hemant D', stage: 1, at: t(4000) }], failed: Array(41).fill({ email: 'f@example.com', name: 'Failed Trader', stage: 1, at: t(700) }),
         stages: [{ prog: 'infinity', version: 'infinity_v3', stage: 1, active: 1840, started: 300, passed: 1, failed: 41, passedAll: 3, failedAll: 160, medianRet: -1.42, noTrades: 920 }, { prog: 'infinity', version: 'infinity_v3', stage: 2, active: 2, started: 1, passed: 0, failed: 0, passedAll: 0, failedAll: 0, medianRet: 0.3, noTrades: 0 }],
         now: { today: 31, last7d: 233, tradersToday: 118, tradesToday: 1460, tradersLast7d: 402 }, waiting: { idPendingPassed: 1, payoutsPending: 0 } };
+      if (path.startsWith('/team/videos/impact')) return /[?&]empty\b/.test(location.search) ? { ok: true, drops: [], best: [], videos: [] } : {"ok":true,"drops":[{"start":1797623256,"hours":5,"counting":true,"cutByNext":false,"baseDays":7,"enoughBase":true,"videos":[{"id":"d","title":"Why most traders fail","postedAt":1797623256}],"signups":{"after":2,"base":3.6,"lift":-1.6,"x":0.6},"challenges":{"after":2,"base":2.4,"lift":-0.4,"x":0.8},"firstTrades":{"after":0,"base":2,"lift":-2,"x":0},"visits":{"after":120,"base":146.8,"lift":-26.8,"x":0.8},"fromTikTok":{"after":24,"base":25,"lift":-1,"x":1},"first6":{"signups":2,"base":3.6},"spike":false,"score":-5.6,"quality":{"after":{"n":2,"challengePct":100,"tradedPct":0,"returnedPct":0},"base":{"n":25,"challengePct":68,"tradedPct":60,"returnedPct":28}}},{"start":1797457656,"hours":24,"counting":false,"cutByNext":false,"baseDays":7,"enoughBase":true,"videos":[{"id":"c","title":"Gold in 30 seconds","postedAt":1797457656}],"signups":{"after":20,"base":15.6,"lift":4.4,"x":1.3},"challenges":{"after":10,"base":9.3,"lift":0.7,"x":1.1},"firstTrades":{"after":9,"base":7,"lift":2,"x":1.3},"visits":{"after":609,"base":609.3,"lift":-0.3,"x":1},"fromTikTok":{"after":106,"base":109.5,"lift":-3.5,"x":1},"first6":{"signups":7,"base":4},"spike":false,"score":8.4,"quality":{"after":{"n":20,"challengePct":50,"tradedPct":45,"returnedPct":25},"base":{"n":109,"challengePct":60,"tradedPct":46,"returnedPct":34}}},{"start":1797284856,"hours":24,"counting":false,"cutByNext":false,"baseDays":7,"enoughBase":true,"videos":[{"id":"a","title":"Know the rules","postedAt":1797284856},{"id":"b","title":"Stage 2 explained","postedAt":1797286656}],"signups":{"after":31,"base":15.7,"lift":15.3,"x":2},"challenges":{"after":24,"base":9,"lift":15,"x":2.7},"firstTrades":{"after":24,"base":7.3,"lift":16.7,"x":3.3},"visits":{"after":613,"base":609,"lift":4,"x":1},"fromTikTok":{"after":106,"base":110.4,"lift":-4.4,"x":1},"first6":{"signups":12,"base":3.4},"spike":true,"score":48.7,"quality":{"after":{"n":31,"challengePct":77,"tradedPct":74,"returnedPct":71},"base":{"n":110,"challengePct":57,"tradedPct":47,"returnedPct":32}}}],"best":[1797284856,1797457656],"videos":[{"id":"d","title":"Why most traders fail","postedAt":1797623256,"drop":1797623256,"shared":1,"best":false,"spike":false},{"id":"c","title":"Gold in 30 seconds","postedAt":1797457656,"drop":1797457656,"shared":1,"best":true,"spike":false},{"id":"b","title":"Stage 2 explained","postedAt":1797286656,"drop":1797284856,"shared":2,"best":true,"spike":true},{"id":"a","title":"Know the rules","postedAt":1797284856,"drop":1797284856,"shared":2,"best":true,"spike":true}],"generatedAt":1797641256};
       if (path.startsWith('/inbox/health')) return { ok: true, total: 4, claude: true, ses: true };
       return { ok: true };
     };
