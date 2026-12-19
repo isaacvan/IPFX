@@ -84,7 +84,7 @@ if (-not $DryRun) {
   New-Item -ItemType Directory -Force -Path $aq | Out-Null
   $seen = @{}; if (Test-Path $handled) { Get-Content $handled -Encoding utf8 | ForEach-Object { $seen[$_] = 1 } }
   $ErrorActionPreference = 'Continue'
-  $raw = @(& ssh -i $key -o BatchMode=yes -o ConnectTimeout=20 ubuntu@130.162.185.68 'for f in /var/lib/ipfx-content/adapt/*.json; do test -f $f && cat $f && echo; done' 2>$null)
+  $raw = @(& ssh -n -i $key -o BatchMode=yes -o ConnectTimeout=20 ubuntu@130.162.185.68 'for f in /var/lib/ipfx-content/adapt/*.json; do test -f $f && cat $f && echo; done' 2>$null)
   $ErrorActionPreference = 'Stop'
   foreach ($line in $raw) {
     if (-not "$line".Trim()) { continue }
