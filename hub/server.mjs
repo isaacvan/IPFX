@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import { Risk } from './risk.mjs';
 import { riskJournal } from './risk-journal.mjs';
 import { TickStore, createCandles, rateLimiter } from './candles.mjs';
+import { BarStore } from './bars.mjs';
 import { fxcmRates, relayStats } from './fxcm-relay.mjs';
 import { Copier } from './copier.mjs';
 import { News } from './news.mjs';
@@ -66,9 +67,11 @@ const counters = { ingests: 0, quotesIn: 0, framesOut: 0, dropsSlow: 0, authOk: 
 const STATE_DIR = env.STATE_DIRECTORY || (process.platform === 'win32' ? join(tmpdir(), 'ipfx-hub-' + process.pid) : '/var/lib/ipfx-hub');
 const ticks = new TickStore({ path: join(STATE_DIR, 'ticks.json'), log });
 const restoredTicks = ticks.load();
+const bars = new BarStore({ dir: join(STATE_DIR, 'bars'), log });
+const restoredBars = bars.load(), seededBars = bars.seedFromTicks(ticks);
 // Frequent engine feed notes are kept here, not in the database (feed-log.mjs).
 const feedLog = createFeedLog({ path: join(STATE_DIR, 'feed-notes.jsonl'), log });
-const candles = createCandles({ store: ticks, log });
+const candles = createCandles({ store: ticks, bars, log });
 const candleLimit = rateLimiter({ perMinute: Number(env.CANDLE_RATE_PER_MIN) || 120 });   // per IP; the env override is only for load tests
 let lastIngestAt = 0;
 // Copier v2: engine trade events -> shadow model / IBKR bridge (copier.mjs). News calendar for the +-2 minute blackout.
@@ -99,7 +102,7 @@ function ingest(list) {
     lastIngestAt = now;
     const q = { s: x.s, b: x.b, a: x.a, m: (x.b + x.a) / 2, sp: x.a - x.b, d: x.d, pt: x.pt, rt: x.rt, at: now };
     quotes.set(q.s, q); counters.quotesIn++;
-    if (!previous || previous.m !== q.m) ticks.add(q.s, q.rt, q.m);   // heartbeats re-confirm a price; only moves are ticks
+    if (!previous || previous.m !== q.m) { ticks.add(q.s, q.rt, q.m); bars.add(q.s, q.rt, q.m); }   // heartbeats re-confirm a price; only moves are ticks
     const frag = JSON.stringify({ s: q.s, b: q.b, a: q.a, m: q.m, sp: q.sp, d: q.d, pt: q.pt, rt: q.rt });
     for (const ws of subsBySymbol.get(q.s) ?? []) {
       if (!perClient.has(ws)) perClient.set(ws, []);
@@ -175,7 +178,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), content: content.summary(), webpush: webpush.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
+      return send(res, 200, { ok: true, copier: copier.summary(), clients: wss.clients.size, quotes: quotes.size, ticks: ticks.size(), ownBars: bars.size(), feedLog: feedLog.stats, priceFeed: priceFeed.summary(), flipBook: flipBook.summary(), content: content.summary(), webpush: webpush.summary(), ingestAgeMs: lastIngestAt ? Date.now() - lastIngestAt : null, risk: risk.summary(), admission: { accepted: counters.authOk, rejected: counters.authFail }, fxcmRelay: relayStats });
     }
     // Public chart history for IPFX Markets (same answer format as the chart-candles Edge Function, which stays as the fallback).
     if (req.method === 'GET' && req.url.startsWith('/candles?')) {
@@ -438,8 +441,9 @@ setInterval(() => {
 }, 20_000).unref();
 
 // keep 6 hours of ticks; save them once a minute so a restart (deploy, reboot) keeps chart history
-setInterval(() => { ticks.prune(); ticks.save(); }, 60_000).unref();
-for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save(); visits.save(); process.exit(0); });
+setInterval(() => { ticks.prune(); ticks.save(); bars.save(); }, 60_000).unref();
+setInterval(() => bars.prune(), 3600_000).unref();
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save(); bars.save(); visits.save(); process.exit(0); });
 
 // Price feed on the hub (11 Dec 2026): the loop in price-feed.mjs supplies prices while price_feed_state.hub_feed_mode is 'live';
 // while it does, pg_cron leaves the engine's pump alone. Off, or stalled for 6 seconds, and the engine's pump is back (below).
@@ -467,7 +471,7 @@ setInterval(() => {
   rpc('hub_heartbeat', { p_detail: detail }).catch((e) => log('heartbeat failed', String(e)));
 }, 30_000).unref();
 
-server.listen(PORT, '127.0.0.1', () => log(`ipfx-hub listening on ${PORT}, risk ${RISK_MODE}, ${restoredTicks} ticks restored`));
+server.listen(PORT, '127.0.0.1', () => log(`ipfx-hub listening on ${PORT}, risk ${RISK_MODE}, ${restoredTicks} ticks restored, ${restoredBars} own 1m bars (+${seededBars} from ticks)`));
 news.start();
 copier.start();
 if (env.HUB_FLIP_BOOK !== 'off') flipBook.start();

@@ -20,7 +20,7 @@ test('engine: heartbeat rows become hub quotes (fresh received time, same price)
 });
 
 test('hub: a re-confirmed price refreshes screens but only a price move is recorded as a chart tick', () => {
-  assert.match(hub, /if \(!previous \|\| previous\.m !== q\.m\) ticks\.add\(q\.s, q\.rt, q\.m\);/);
+  assert.match(hub, /if \(!previous \|\| previous\.m !== q\.m\) \{ ticks\.add\(q\.s, q\.rt, q\.m\); bars\.add\(q\.s, q\.rt, q\.m\); \}/);
 });
 
 function due({ hubLive = true, hubRisk = true, pushedAgo = 500, exposed = false, feedState = 'live', idleMs = 1000, rt = null } = {}) {

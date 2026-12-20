@@ -7,6 +7,7 @@
 // The page falls back to the chart-candles Edge Function whenever the hub cannot answer.
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { overlapOffset } from './bars.mjs';
 
 // Must match INSTRUMENTS in trading-engine/index.ts and CODES in chart-candles. [yahoo code, proxy?]
 export const CODES = {
@@ -152,7 +153,39 @@ export class TickStore {
 }
 
 // ---------- the request handler ----------
-export function createCandles({ store, fetchImpl = fetch, log = () => {}, now = () => Date.now() }) {
+export function createCandles({ store, bars: own = null, fetchImpl = fetch, log = () => {}, now = () => Date.now() }) {
+  // Recent history from IPFX's own 1-minute mid bars (hub/bars.mjs), older history from Yahoo moved onto IPFX's prices by the
+  // gap measured where both have the same bars. basis 'mid' tells the chart these are IPFX mid prices, so it only moves them by
+  // the trader's own half spread (to draw at the sell price) and never by the market's move since Yahoo's last bar.
+  function joinIntraday(body) {
+    if (!own) return body;
+    const yb = body.bars || [], ownBars = own.series(body.symbol, body.seconds, yb.length ? yb[0].t : 0);
+    if (!ownBars.length) return body;
+    const start = ownBars[0].t;
+    let off = overlapOffset(yb, ownBars);
+    if (off == null) { const prev = [...yb].reverse().find((b) => b.t < start); off = prev ? ownBars[0].o - prev.c : 0; }
+    const vol = new Map(yb.map((b) => [b.t, b.v || 0]));
+    const older = yb.filter((b) => b.t < start).map((b) => ({ t: b.t, o: b.o + off, h: b.h + off, l: b.l + off, c: b.c + off, v: b.v || 0 }));
+    const mine = ownBars.map((b) => ({ ...b, v: vol.get(b.t) || 0 }));
+    const merged = older.concat(mine).slice(-2000);
+    return { ...body, source: older.length ? 'ipfx+yahoo' : 'ipfx', basis: 'mid', own_from: start, closes_only: body.closes_only && mine.length < 50, bars: merged };
+  }
+  async function joinDaily(body) {
+    if (!own || !own.first(body.symbol)) return body;
+    await handle(body.symbol, '60').catch(() => null);                  // makes sure the hourly Yahoo bars are fresh in memo
+    const y = memo.get(`${body.symbol}|60`)?.body?.bars;
+    const off = y?.length ? overlapOffset(y, own.series(body.symbol, 3600, y[0].t)) : null;
+    if (off == null) return body;
+    const out = (body.bars || []).map((b) => ({ t: b.t, o: b.o + off, h: b.h + off, l: b.l + off, c: b.c + off, v: b.v || 0 }));
+    const last = out[out.length - 1];
+    if (last) for (const m of own.series(body.symbol, 60, last.t)) { if (m.h > last.h) last.h = m.h; if (m.l < last.l) last.l = m.l; last.c = m.c; }
+    return { ...body, source: 'yahoo+ipfx', basis: 'mid', bars: out };
+  }
+  async function finish(r) {
+    if (r.status !== 200 || !r.body?.ok) return r;
+    try { return { ...r, body: r.body.seconds < 86400 ? joinIntraday(r.body) : await joinDaily(r.body) }; }
+    catch (e) { log('candles join failed', r.body.symbol, String(e).slice(0, 80)); return r; }
+  }
   const memo = new Map();                          // "SYMBOL|tf" -> { at, body }
   async function yahoo(code, interval, range) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}?interval=${interval}&range=${range}&includePrePost=false`;
@@ -169,7 +202,14 @@ export function createCandles({ store, fetchImpl = fetch, log = () => {}, now = 
     }
     return bars;
   }
-  return async function handle(rawSymbol, rawTf) {
+  // Yahoo unavailable: IPFX's own bars alone are still a chart (intraday timeframes).
+  function ownOnly(symbol, tf, spec, proxy) {
+    if (!own || spec.seconds >= 86400) return null;
+    const b = own.series(symbol, spec.seconds, 0).slice(-2000);
+    return b.length ? { status: 200, body: { ok: true, symbol, tf, source: 'ipfx', basis: 'mid', proxy, volume_source: null, closes_only: false, seconds: spec.seconds, own_from: b[0].t, bars: b }, cache: 10 } : null;
+  }
+  return handle;
+  async function handle(rawSymbol, rawTf) {
     const symbol = cleanSymbol(rawSymbol), tf = String(rawTf ?? '60');
     if (!symbol) return { status: 400, body: { ok: false, error: 'Unknown instrument' }, cache: 0 };
     if (!TF[tf] && !SEC_TF[tf]) return { status: 400, body: { ok: false, error: 'Unknown timeframe' }, cache: 0 };
@@ -177,16 +217,16 @@ export function createCandles({ store, fetchImpl = fetch, log = () => {}, now = 
     const sec = SEC_TF[tf];
     if (sec) {
       if (hit && now() - hit.at < sec.cache * 1000) return { status: 200, body: hit.body, cache: sec.cache };
-      const body = { ok: true, symbol, tf, source: 'ipfx-ticks', proxy: false, volume_source: null, closes_only: false, seconds: sec.seconds, bars: store.bars(symbol, sec.seconds, sec.windowSec, now()) };
+      const body = { ok: true, symbol, tf, source: 'ipfx-ticks', basis: 'mid', proxy: false, volume_source: null, closes_only: false, seconds: sec.seconds, bars: store.bars(symbol, sec.seconds, sec.windowSec, now()) };
       memo.set(key, { at: now(), body });
       return { status: 200, body, cache: sec.cache };
     }
     const spec = TF[tf];
-    if (hit && now() - hit.at < spec.cache * 1000) return { status: 200, body: hit.body, cache: spec.cache };
+    if (hit && now() - hit.at < spec.cache * 1000) return finish({ status: 200, body: hit.body, cache: spec.cache });
     const [code, proxy] = CODES[symbol];
     try {
       const raw = await yahoo(code, spec.interval, spec.range);
-      if (!raw || !raw.length) return hit ? { status: 200, body: hit.body, cache: 10 } : { status: 502, body: { ok: false, error: 'No chart history for this instrument right now' }, cache: 0 };
+      if (!raw || !raw.length) return hit ? finish({ status: 200, body: hit.body, cache: 10 }) : ownOnly(symbol, tf, spec, proxy) || { status: 502, body: { ok: false, error: 'No chart history for this instrument right now' }, cache: 0 };
       const step = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '60m': 3600 }[spec.interval];
       const flatShare = step ? repairFlatBars(raw, step) : 0;
       const bars = spec.seconds < 86400 ? aggregate(raw, spec.seconds) : raw;
@@ -204,13 +244,14 @@ export function createCandles({ store, fetchImpl = fetch, log = () => {}, now = 
       const body = { ok: true, symbol, tf, source: 'yahoo', proxy, volume_source: volumeSource, closes_only: flatShare > 0.5, seconds: spec.seconds, bars: bars.slice(-2000) };
       memo.set(key, { at: now(), body });
       if (memo.size > 2000) for (const [k, v] of memo) if (now() - v.at > 3600_000) memo.delete(k);
-      return { status: 200, body, cache: spec.cache };
+      return finish({ status: 200, body, cache: spec.cache });
     } catch (e) {
       log('candles fetch failed', symbol, tf, String(e).slice(0, 80));
-      if (hit) return { status: 200, body: hit.body, cache: 10 };   // serve stale rather than blank the chart
+      if (hit) return finish({ status: 200, body: hit.body, cache: 10 });   // serve stale rather than blank the chart
+      const mine = ownOnly(symbol, tf, spec, proxy); if (mine) return mine;
       return { status: 502, body: { ok: false, error: 'Chart history is temporarily unavailable' }, cache: 0 };
     }
-  };
+  }
 }
 
 // Per-IP limit for the public candles endpoint (in memory: no database write per request).

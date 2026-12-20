@@ -102,6 +102,7 @@
     let dark = true, gridAlpha = 0, style = 1;
     let symbol = null, tf = "60", seconds = 3600;
     let raw = [];            // [{time, open, high, low, close}] in engine-aligned prices
+    let midBasis = false;    // history came as IPFX mid prices (hub/bars.mjs)
     let aligned = false;     // history shifted onto the engine's live price yet?
     let closesOnly = false;
     let volumeSource = null; // e.g. "CME Euro FX (6E) futures" when spot forex borrows futures volume  // history sampled once per bar (FX 1m on Yahoo): wicks are not real
@@ -720,7 +721,7 @@
       const seq = ++loadSeq;
       const symbolChanged = newSymbol !== symbol;
       symbol = newSymbol; tf = newTf; seconds = TF_SECONDS[tf] || 3600;
-      raw = []; aligned = false; proxy = false; pendingMid = null; loadingHistory = true;
+      raw = []; aligned = false; proxy = false; pendingMid = null; loadingHistory = true; midBasis = false;
       bid = ask = null; hoverTime = null;
       if (symbolChanged) {
         trades = []; draft.clear(); render(true);
@@ -733,6 +734,7 @@
         const j = await fetchCandles(symbol, tf);
         if (seq !== loadSeq) return; // a newer symbol/timeframe won the race
         proxy = !!j.proxy;
+        midBasis = j.basis === "mid";
         closesOnly = !!j.closes_only;
         volumeSource = j.volume_source || null;
         raw = j.bars.map((b) => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v || 0 }));
@@ -765,7 +767,15 @@
       // Candles are drawn at the bid (the SELL price), as TradingView and MetaTrader chart forex.
       if (bid != null) mid = bid;
       if (loadingHistory) { pendingMid = mid; return; }
-      if (!aligned && raw.length) {
+      if (!aligned && raw.length && midBasis && bid != null && ask != null) {
+        // History is IPFX's own mid prices (hub/bars.mjs): move it only by this account's half spread, so old candles sit at
+        // the same sell price new candles and fills use. Never by the market's move since the last history bar.
+        const half = (ask - bid) / 2;
+        if (half) for (const b of raw) { b.open -= half; b.high -= half; b.low -= half; b.close -= half; }
+        aligned = true;
+        pushAll();
+      }
+      if (!aligned && raw.length && !midBasis) {
         // History is Yahoo's feed (or a futures proxy for spot metals); the
         // engine's price is what trades fill at. Shift history onto it once,
         // so candles, SL and TP all share one price scale.
@@ -774,7 +784,7 @@
         aligned = true;
         pushAll();
       }
-      aligned = true;
+      if (!midBasis || !raw.length) aligned = true;
       const now = Math.floor(Date.now() / 1000);
       const intraday = seconds < 86400;
       const bucket = intraday ? Math.floor(now / seconds) * seconds : null;

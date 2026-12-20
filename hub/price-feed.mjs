@@ -35,6 +35,10 @@ export const TL_PRIORITY = ['EURUSD', 'XAUUSD', 'GBPUSD', 'NSXUSD', 'DJI', 'USDJ
   'FRA40', 'EURCAD', 'AUDCAD', 'XPTUSD', 'XPDUSD', 'ADAUSD'];
 export const TL_FRESH_MS = 8_000, TL_COVER_S = 5, TL_MIN_RATE = 0.5, TL_START_RATE = 2;
 export const PUMP_INTERVAL_MS = 250, ROW_HEARTBEAT_MS = 1000, PUSH_MIN_GAP_MS = 500;
+// A slow FXCM read used to hold every price (TradeLocker ones too) for up to 2.5 s. Now each round waits at most this long;
+// the read carries on and its answer is used by the next round.
+export const FX_WAIT_MS = 400;
+const LATE = Symbol('late');
 const TL_BASE = 'https://demo.tradelocker.com/backend-api';
 const FXCM_REVERSE = {};
 for (const [k, v] of Object.entries(FXCM_SYMBOLS)) (FXCM_REVERSE[v] ??= []).push(k);
@@ -235,7 +239,7 @@ export class PriceFeed {
     this.rt = new Set(); this.hot = []; this.prev = new Map(); this.seeded = false; this.tl = null; this.tlStarting = false;
     this.tlSessionAt = 0; this.tlExpiresAt = 0; this.tlNextTry = 0; this.liveSince = 0;
     this.rowWrittenAt = new Map(); this.hubBeatAt = new Map(); this.lastPushAt = new Map(); this.writeBusy = false; this.running = false;
-    this.counters = { ticks: 0, writes: 0, writeErrors: 0, rowsWritten: 0, fxMisses: 0, broadcasts: 0, sessions: 0, sessionErrors: 0, lastWriteMs: null, lastError: null };
+    this.counters = { ticks: 0, writes: 0, writeErrors: 0, rowsWritten: 0, fxMisses: 0, fxLate: 0, broadcasts: 0, sessions: 0, sessionErrors: 0, lastWriteMs: null, lastError: null };
   }
   live() { return this.mode === 'live' && this.now() - this.stateOkAt < 20_000; }
   summary() {
@@ -314,7 +318,10 @@ export class PriceFeed {
     this.counters.ticks++;
     this.ensureTl().catch(() => {});
     let xml = null;
-    try { xml = await this.fetchXml(); } catch { this.counters.fxMisses++; }
+    const read = Promise.resolve().then(() => this.fetchXml()); read.catch(() => {});
+    let wait; const late = new Promise((r) => { wait = setTimeout(() => r(LATE), FX_WAIT_MS); });
+    try { xml = await Promise.race([read, late]); } catch { this.counters.fxMisses++; } finally { clearTimeout(wait); }
+    if (xml === LATE) { xml = null; this.counters.fxLate++; }
     const fx = xml ? parseFxcm(xml, this.prev, this.now()) : { rows: [], changed: [] };
     let out = fx;
     if (this.tl) out = this.tl.tick(fx.rows, fx.changed, this.tlMayPoll());

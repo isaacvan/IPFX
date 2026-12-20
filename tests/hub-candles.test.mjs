@@ -79,12 +79,12 @@ test('the candles endpoint is rate limited in memory, per IP', () => {
 });
 
 test('hub server: ticks recorded on every accepted price, saved each minute and on shutdown, public CORS endpoint', () => {
-  assert.match(server, /quotes\.set\(q\.s, q\); counters\.quotesIn\+\+;\n\s*if \(!previous \|\| previous\.m !== q\.m\) ticks\.add\(q\.s, q\.rt, q\.m\);/);
+  assert.match(server, /quotes\.set\(q\.s, q\); counters\.quotesIn\+\+;\n\s*if \(!previous \|\| previous\.m !== q\.m\) \{ ticks\.add\(q\.s, q\.rt, q\.m\); bars\.add\(q\.s, q\.rt, q\.m\); \}/);
   assert.match(server, /req\.url\.startsWith\('\/candles\?'\)/);
   assert.match(server, /'Access-Control-Allow-Origin': '\*'/);
   assert.match(server, /if \(!candleLimit\(ip\)\)/);
-  assert.match(server, /setInterval\(\(\) => \{ ticks\.prune\(\); ticks\.save\(\); \}, 60_000\)/);
-  assert.match(server, /process\.once\(sig, \(\) => \{ ticks\.save\(\); process\.exit\(0\); \}\)/);
+  assert.match(server, /setInterval\(\(\) => \{ ticks\.prune\(\); ticks\.save\(\); bars\.save\(\); \}, 60_000\)/);
+  assert.match(server, /process\.once\(sig, \(\) => \{ ticks\.save\(\); bars\.save\(\); visits\.save\(\); process\.exit\(0\); \}\)/);
   assert.match(server, /env\.STATE_DIRECTORY/, 'systemd state directory (the only writable path)');
 });
 
@@ -108,5 +108,5 @@ test('page: hub first, Edge Function fallback, and empty second-level history fa
   assert.match(chart, /j\.bars\.length \|\| j\.source !== "ipfx-ticks"/);
   assert.equal((chart.match(/fetchCandles\(/g) || []).length, 4, 'definition + history load + other-symbol closes + volume refresh');
   assert.equal((chart.match(/\$\{CANDLES_URL\}\?/g) || []).length, 1, 'the Edge URL is only used inside the fallback');
-  assert.match(read('trading.html'), /ipfx-chart\.js\?v=20261115b/);
+  assert.match(read('trading.html'), /ipfx-chart\.js\?v=20261220a/);
 });
