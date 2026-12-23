@@ -1711,7 +1711,7 @@
             let justRegistered = false;
             try { justRegistered = sessionStorage.getItem('ipfx-infinity-preregistered') === '1'; } catch (_) { /* display-only marker */ }
             if (!justRegistered) {
-              location.replace('/signup.html?next=' + encodeURIComponent('/start-challenge.html?type=infinity'));
+              location.replace('/signup.html?next=' + encodeURIComponent('/start-challenge.html?type=infinity') + (/^[a-z0-9][a-z0-9-]{1,39}$/.test((new URLSearchParams(location.search).get('src') || '').toLowerCase()) ? '&src=' + new URLSearchParams(location.search).get('src').toLowerCase() : ''));
             }
           }
           return;

@@ -9,6 +9,33 @@
     return;
   }
 
+  // Group links: ipfxcapital.com/?src=tg-propfirms tells the team which Telegram group (or other place) someone came from.
+  // Nothing is saved on the device: the tag rides along in the address as the visitor moves between pages (links on the
+  // page get it when clicked), and the sign-up form saves it with the new account as signup_source.
+  var SRC = "";
+  try {
+    SRC = (new URLSearchParams(location.search).get("src") || "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(SRC)) SRC = "";
+  } catch (_) { SRC = ""; }
+  window.IPFX_SRC = SRC;
+  window.ipfxWithSrc = function (url) {
+    if (!SRC) return url;
+    try {
+      var u = new URL(url, location.href);
+      if (u.origin !== location.origin || u.searchParams.has("src")) return url;
+      u.searchParams.set("src", SRC);
+      return u.pathname + u.search + u.hash;
+    } catch (_) { return url; }
+  };
+  if (SRC) {
+    document.addEventListener("click", function (event) {
+      var a = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+      if (!a || /^(mailto:|tel:|javascript:|#)/i.test(a.getAttribute("href") || "")) return;
+      var next = window.ipfxWithSrc(a.href);
+      if (next !== a.href) a.setAttribute("href", next);
+    }, true);
+  }
+
   // Arrival counter: one note when someone arrives from outside the site (for example from a TikTok video), so the team
   // can see which posts bring people in. No cookies, nothing saved on this device, no personal data: the server keeps
   // hourly totals only (hub/visits.mjs).
@@ -17,7 +44,7 @@
     if (location.hostname === "ipfxcapital.com" || location.hostname === "www.ipfxcapital.com") {
       if (!/^https?:\/\/(www\.)?ipfxcapital\.com\//.test(ref) && !/\/(admin|dashboard|trading|referral-dashboard-component)\.html$/.test(location.pathname)) {
         var tt = /musical_ly|bytedancewebview|trill_|tiktok/i.test(navigator.userAgent) || /tiktok\.com/i.test(ref) || /[?&]utm_source=tiktok/i.test(location.search);
-        var note = JSON.stringify({ t: tt ? 1 : 0, s: /\/signup\.html$/.test(location.pathname) ? 1 : 0 });
+        var note = JSON.stringify({ t: tt ? 1 : 0, s: /\/signup\.html$/.test(location.pathname) ? 1 : 0, g: SRC });
         if (!(navigator.sendBeacon && navigator.sendBeacon("https://hub.ipfxcapital.com/v", new Blob([note], { type: "text/plain" })))) {
           fetch("https://hub.ipfxcapital.com/v", { method: "POST", body: note, keepalive: true, mode: "no-cors" }).catch(function () {});
         }

@@ -151,6 +151,7 @@ function flipViewLimit(key) {
 }
 const stageCache = new Map();
 let timelineCache = null;                         // {at, since, data} for /team/videos/impact                     // 'YYYY-MM' -> {at, data}
+let sourceCache = null;                           // {at, data} for /team/sources
 // Team pages served from here: CORS for the site, two-step sign-in, and only the user ids in FLIP_VIEW_ALLOW / TEAM_VIEW_ALLOW.
 // Returns {reply} when allowed; otherwise it has already answered.
 async function teamAccess(req, res, methods = ['GET']) {
@@ -292,6 +293,16 @@ const server = http.createServer(async (req, res) => {
         return a.reply(200, { ok: true, ...data });
       } catch (e) { log('stage report failed', String(e.message || e).slice(0, 160)); return a.reply(hit ? 200 : 502, hit ? { ok: true, stale: true, ...hit.data } : { ok: false, error: 'report_failed' }); }
     }
+    // Where traders came from (workspace/stages.html): per group link tag, sign-ups and who stayed (database, every 10 minutes
+    // at most) plus taps on the link (counted here from the arrival notes). Same sign-in rules as the stage report.
+    if (req.url === '/team/sources') {
+      const a = await teamAccess(req, res); if (!a) return;
+      if (!sourceCache || Date.now() - sourceCache.at > 600_000) {
+        try { sourceCache = { at: Date.now(), data: await rpc('team_signup_sources', { p_since: '2026-12-23T00:00:00Z' }) }; }
+        catch (e) { log('sources report failed', String(e.message || e).slice(0, 160)); if (!sourceCache) return a.reply(502, { ok: false, error: 'report_failed' }); }
+      }
+      return a.reply(200, { ok: true, ...sourceCache.data, taps: visits.taps(), dataAt: sourceCache.at });
+    }
     // Video results (workspace/videos.html, Results): what the hours after each TikTok post did for sign-ups, challenges and
     // first trades, against the same hours on earlier days. One database call every 10 minutes at most.
     if (req.url === '/team/videos/impact') {
@@ -320,7 +331,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'OPTIONS') { res.writeHead(204, h); return res.end(); }
       let b = {}; try { b = JSON.parse(await readBody(req, 256) || '{}'); } catch { /* counted as a plain arrival */ }
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
-      visits.note({ t: b.t === 1, s: b.s === 1 }, ip);
+      visits.note({ t: b.t === 1, s: b.s === 1, g: typeof b.g === 'string' ? b.g.slice(0, 40) : '' }, ip);
       res.writeHead(204, h); return res.end();
     }
     // Frequent price-feed notes from the engine. Secret only; kept in a file here so they cost the database nothing.

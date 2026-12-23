@@ -1279,7 +1279,14 @@
                             referral_code: referralCodeInput.value.trim().toUpperCase() || null,
                             promo_code: validatedPromo ? validatedPromo.code : null,
                             promo_account_type: validatedPromo ? (promoAccountType || 'traditional') : null,
-                            captcha_token: tsToken || null
+                            captcha_token: tsToken || null,
+                            // Group link tag (?src=…), so the team can see which group a trader came from
+                            signup_source: (function () {
+                                try {
+                                    const v = (new URLSearchParams(location.search).get('src') || '').toLowerCase();
+                                    return /^[a-z0-9][a-z0-9-]{1,39}$/.test(v) ? v : null;
+                                } catch (_) { return null; }
+                            }())
                         }
                     }
                 });

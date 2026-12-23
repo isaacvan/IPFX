@@ -52,6 +52,10 @@
       <div class="tablewrap sg" id="sgRetWrap"><div class="scroll"><table><thead><tr>
         <th>Week starting</th><th class="r">Signed up</th><th class="r">Started a challenge</th><th class="r">Ever traded</th><th class="r">Traded in week 1</th><th class="r">Traded in week 2</th><th class="r">Traded in week 4</th><th class="r">Traded in the last 7 days</th>
       </tr></thead><tbody id="sgRet"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody></table></div></div>
+      <div class="sg-bar"><h2>Where traders came from</h2><div class="sg-ctl">From 23 Dec. Each group gets its own link; taps count arrivals through it, the rest count people who signed up through it.</div></div>
+      <div class="tablewrap sg" id="sgSrcWrap"><div class="scroll"><table><thead><tr>
+        <th>Group</th><th>Link</th><th class="r">Taps</th><th class="r" title="Taps in the last 7 days">Taps 7d</th><th class="r">Signed up</th><th class="r">Started a challenge</th><th class="r">Traded</th><th class="r">Traded 5+ days</th><th class="r" title="Traded in the last 14 days, out of everyone who signed up through the link">Still trading</th>
+      </tr></thead><tbody id="sgSrc"><tr><td colspan="9" class="muted">Loading…</td></tr></tbody></table></div></div>
       <div class="sg-bar"><div class="tabs" role="tablist" id="sgTabs"></div>
         <div class="sg-ctl"><input id="sgSearch" type="search" placeholder="Search email or name" aria-label="Search the list"><button class="btn sm" id="sgCsv" type="button">Download CSV</button></div></div>
       <div class="tablewrap sg"><div class="scroll"><table><thead id="sgHead"></thead><tbody id="sgRows"><tr><td class="muted">Loading…</td></tr></tbody></table></div></div>
@@ -148,6 +152,41 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
     a.download = `ipfx-${tab}-${data?.month || 'month'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
+  // Telegram groups picked on 23 Dec 2026 (public groups only). Add a row here to give another place its own link.
+  const GROUPS = [
+    ['tg-propfirms', 'PropFirms'], ['tg-fundedarena', 'Funded Traders Arena'], ['tg-forexprop', 'Forex Prop Trading'],
+    ['tg-forexchasers', 'Forex Chasers (South Africa)'], ['tg-mzanzi', 'Mzanzi Forex Community (South Africa)'],
+    ['tg-fxvolatus', 'FX Volatus (Uganda/Kenya)'], ['tg-fxnigeria', 'FOREX Traders Nigeria'], ['tg-tradingroom', 'The Trading Room (Kenya)'],
+    ['tg-ijrx', 'IJRX FX Community'], ['tg-freeprop', 'Free PropFirm Challenges'],
+  ];
+  const link = (tag) => 'https://ipfxcapital.com/?src=' + tag;
+  let src = null;
+  function renderSources() {
+    const rows = new Map((src?.rows || []).map((r) => [r.src, r])), taps = src?.taps || {};
+    const tags = [...GROUPS.map((g) => g[0]), ...[...rows.keys(), ...Object.keys(taps)].filter((t) => t && !GROUPS.some((g) => g[0] === t))];
+    const share = (n, d) => d ? `${num(n)} <span class="muted">(${Math.round(100 * n / d)}%)</span>` : num(n);
+    const line = (tag, name) => { const r = rows.get(tag) || {}, t = taps[tag] || {}, su = r.signedUp || 0;
+      return `<tr><td>${esc(name)}</td><td><button class="btn sm" type="button" data-copy="${esc(tag)}" title="${esc(link(tag))}">Copy link</button> <span class="muted">${esc(tag)}</span></td>`
+        + `<td class="r">${num(t.total || 0)}</td><td class="r">${num(t.last7 || 0)}</td><td class="r">${num(su)}</td><td class="r">${share(r.started || 0, su)}</td>`
+        + `<td class="r">${share(r.traded || 0, su)}</td><td class="r">${share(r.days5 || 0, su)}</td><td class="r">${share(r.active14 || 0, su)}</td></tr>`; };
+    const none = rows.get('');
+    $('sgSrc').innerHTML = tags.map((tag) => line(tag, (GROUPS.find((g) => g[0] === tag) || [0, tag])[1])).join('')
+      + (none ? `<tr><td class="muted">No group link</td><td></td><td class="r">—</td><td class="r">—</td><td class="r">${num(none.signedUp)}</td><td class="r">${share(none.started, none.signedUp)}</td><td class="r">${share(none.traded, none.signedUp)}</td><td class="r">${share(none.days5, none.signedUp)}</td><td class="r">${share(none.active14, none.signedUp)}</td></tr>` : '');
+  }
+  $('sgSrc').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-copy]'); if (!b) return;
+    try { await navigator.clipboard.writeText(link(b.dataset.copy)); b.textContent = 'Copied'; } catch { prompt('Copy this link', link(b.dataset.copy)); }
+    setTimeout(() => { b.textContent = 'Copy link'; }, 1500);
+  });
+  async function loadSources(token) {
+    try {
+      const r = await fetch(HUB.replace('/team/stages', '/team/sources'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j?.ok) { src = j; renderSources(); }
+      else if (!src) $('sgSrc').innerHTML = '<tr><td colspan="9" class="muted">Not available yet — retrying</td></tr>';
+    } catch { if (!src) renderSources(); }
+  }
+  renderSources();
   async function load() {
     if (busy || stopped) return; busy = true;
     try {
@@ -159,6 +198,7 @@
       if (r.status === 403) { stopped = true; T.status(j?.error === 'two_step' ? 'Sign in to Team with the two-step code' : 'This page is not open to your account'); return; }
       if (!r.ok || !j?.ok) throw new Error('unavailable');
       data = j; render(); last = Date.now(); tick();
+      loadSources(session.access_token);
     } catch { T.status('Oracle server not reachable — retrying'); }
     finally { busy = false; }
   }
