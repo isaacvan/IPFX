@@ -123,7 +123,7 @@ export class FlipBook {
     this.envPath = envPath; this.statePath = stateDir ? join(stateDir, 'flip-book.json') : null; this.logPath = stateDir ? join(stateDir, 'flip-trades.jsonl') : null;
     this.cfg = { ...DEFAULTS }; this.env = {};
     this.traders = new Map();     // user id -> { f: first trade ms, e: first-72h result, a: Set(account ids) }
-    this.blocked = new Set(); this.tradersAt = 0; this.tradersError = null;
+    this.blocked = new Set(); this.v3 = new Set(); this.tradersAt = 0; this.tradersError = null;
     this.s = { startedAt: now(), positions: {}, perTrader: {}, dropped: [], days: {}, cum: 0, peak: 0, trades: 0, skipped: {}, demo: { startBalance: null } };
     this.demo = null;             // TlDemo when a login is configured
     this.pushImpl = push; this.dirty = false;
@@ -156,6 +156,7 @@ export class FlipBook {
       const r = await this.rpc('flip_book_traders', { p_hours: this.cfg.hours });
       this.traders = new Map((r?.traders || []).map((t) => [t.u, { f: Number(t.f), e: Number(t.e), a: new Set(t.a || []) }]));
       this.blocked = new Set((r?.blocked || []).map(String));
+      if (Array.isArray(r?.v3)) this.v3 = new Set(r.v3.map(String));   // every v3 account (shadow books, hub/flip-shadow.mjs)
       this.tradersAt = this.now(); this.tradersError = null;
     } catch (e) { this.tradersError = String(e.message || e).slice(0, 160); this.log('flip traders failed', this.tradersError); }
   }

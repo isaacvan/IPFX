@@ -16,6 +16,7 @@ import { impact as videoImpact } from './video-impact.mjs';
 import { Visits } from './visits.mjs';
 import { PriceFeed } from './price-feed.mjs';
 import { FlipBook } from './flip-book.mjs';
+import { FlipShadow } from './flip-shadow.mjs';
 import { ContentQueue } from './content.mjs';
 import { WebPush } from './webpush.mjs';
 import { statSync, createReadStream } from 'node:fs';
@@ -90,6 +91,9 @@ const content = new ContentQueue({ dir: env.CONTENT_DIR || '/var/lib/ipfx-conten
 const visits = new Visits({ stateDir: STATE_DIR });
 setInterval(() => visits.save(), 60_000).unref();
 const flipBook = new FlipBook({ quotes, rpc, risk, log, stateDir: STATE_DIR, envPath: env.FLIP_ENV_PATH || '/etc/ipfx-flip.env' });
+// Shadow books (22 Dec 2026): rule variants tested forward on paper beside the live flip book, which stays the control.
+const flipShadow = new FlipShadow({ quotes, control: flipBook, risk, log, stateDir: STATE_DIR });
+const shadowOn = env.HUB_FLIP_BOOK !== 'off' && env.HUB_FLIP_SHADOW !== 'off';
 
 function ingest(list) {
   const now = Date.now();
@@ -203,13 +207,13 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse(await readBody(req, 64 * 1024) || '{}');
       const list = Array.isArray(body.e) ? body.e.slice(0, 50) : [body];
       const r = list.map((ev) => copier.onIntent(ev));
-      for (const ev of list) flipBook.onIntent(ev);
+      for (const ev of list) { flipBook.onIntent(ev); if (shadowOn) flipShadow.onIntent(ev); }
       return send(res, 200, { ok: true, r });
     }
     // Flipped book paper test: the full report (results, open trades, recent trades). Secret only.
     if (req.method === 'GET' && req.url === '/flip') {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
-      return send(res, 200, { ok: true, ...flipBook.report() });
+      return send(res, 200, { ok: true, ...flipBook.report(), shadow: shadowOn ? flipShadow.summary() : null });
     }
     // Video queue for TikTok (workspace/videos.html; hub/content.mjs). Listing and decisions need the team sign-in; the video
     // files are served with short-lived signed links (a <video> tag cannot send the sign-in).
@@ -308,7 +312,7 @@ const server = http.createServer(async (req, res) => {
       const a = await teamAccess(req, res); if (!a) return;
       const reply = a.reply;
       const range = new URL(req.url, 'http://hub').searchParams.get('range') || '7d';
-      return reply(200, { ok: true, ...flipBook.trades(range) });
+      return reply(200, { ok: true, ...flipBook.trades(range), shadow: shadowOn ? flipShadow.summary() : null });
     }
     // Website arrival counter (assets/js/site-foundation.js): hourly totals only, see hub/visits.mjs.
     if (req.url === '/v' && (req.method === 'POST' || req.method === 'OPTIONS')) {
@@ -475,5 +479,6 @@ server.listen(PORT, '127.0.0.1', () => log(`ipfx-hub listening on ${PORT}, risk 
 news.start();
 copier.start();
 if (env.HUB_FLIP_BOOK !== 'off') flipBook.start();
+if (shadowOn) flipShadow.start();
 if (env.HUB_CONTENT !== 'off') content.start();
 risk.start().then(() => log('risk watcher ready', JSON.stringify(risk.summary()))).catch((e) => log('risk start failed', String(e)));

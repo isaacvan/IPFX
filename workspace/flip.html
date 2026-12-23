@@ -20,6 +20,11 @@
 .fl .id{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--ink2)}
 .stat .v{font-size:20px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums}
 .stat .s{font-size:11.5px;color:var(--ink3);margin-top:2px}
+.fl-var td.lbl{white-space:normal;min-width:220px}
+.fl-var table{min-width:760px}
+.fl-var .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--raised);color:var(--ink2);border:.5px solid var(--hair)}
+.fl-var .pill.good{color:var(--green)}.fl-var .pill.bad{color:var(--red)}
+.fl-var .fl-sum b.good{color:var(--green)}.fl-var .fl-sum b.bad{color:var(--red)}
 </style>
 <script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
 <body><div class="os-app">
@@ -27,8 +32,9 @@
   <div class="os-pane">
     <header class="os-toolbar"><h1 id="osTitle">Flip test</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
     <main class="os-content">
-      <p class="lede">Paper trades that take the opposite side of v3 traders who lost more than $100 in their first 72 hours. Filled at the live HeroFX bid and ask on the Oracle server. No money and no broker account are used.</p>
+      <p class="lede">Paper trades that take the opposite side of v3 traders who lost more than $100 in their first 72 hours (the control). Rule variants run beside it on the same trades. Filled at the live HeroFX bid and ask on the Oracle server. No money and no broker account are used.</p>
       <div id="flStats"></div>
+      <div id="flVariants"></div>
       <div class="fl-bar"><h2>Open trades</h2><div class="fl-sum">Open P&amp;L: <b id="flOpenPnl">—</b></div></div>
       <div class="tablewrap fl"><div class="scroll"><table><thead><tr>
         <th>Instrument</th><th>Entry time (UK)</th><th>Side</th><th class="r">Amount</th><th class="r">Entry price</th><th class="r">SL price</th><th class="r">TP price</th><th class="r">Current price</th><th class="r">P&amp;L</th><th>Trader</th>
@@ -77,6 +83,7 @@
       <td class="r">${px(t.mark, t.digits)}${t.priceAgeS > 15 ? ' <span class="warn" title="Price is ' + t.priceAgeS + ' s old">•</span>' : ''}</td>
       <td class="r ${tone(t.pnl)}">${money(t.pnl)}</td><td class="id" title="Trade ${esc(t.id)}">${esc(t.trader)}</td></tr>`).join('')
       : `<tr><td colspan="10" class="muted">No open trades.${d.mode === 'off' ? ' The test is switched off.' : ''}</td></tr>`;
+    renderVariants(d.shadow);
     const s = d.summary;
     [['flPnl', s.pnl], ['flFee', s.fee], ['flSwap', s.swap], ['flNet', s.net]].forEach(([id, v]) => { $(id).textContent = money(v); $(id).className = tone(v); });
     $('flAmt').textContent = s.amount.toFixed(2);
@@ -86,6 +93,21 @@
       <td class="r">${money(t.fee)}</td><td class="r">${money(t.swap)}</td><td class="r ${tone(t.pnl)}">${money(t.pnl)}</td><td class="r ${tone(t.net)}">${money(t.net)}</td>
       <td class="id" title="Trade ${esc(t.id)}">${esc(t.trader)}</td></tr>`).join('')
       : `<tr><td colspan="15" class="muted">No closed trades in this period yet.</td></tr>`;
+  }
+  // Shadow books (paper only): rule variants tested forward beside this book, which is the control.
+  function renderVariants(v) {
+    const el = $('flVariants'); if (!v || !v.books) { el.innerHTML = ''; return; }
+    const row = (b) => {
+      const ru = b.rule, verdict = ru ? `<span class="pill ${ru.verdict === 'meets the rule' ? 'good' : ru.verdict === 'fails the rule' ? 'bad' : ''}">${esc(ru.verdict)}</span>` : '<span class="muted">reference</span>';
+      return `<tr><td class="sym">${esc(b.key)}</td><td class="lbl">${esc(b.label)}</td><td class="r ${tone(b.result)}">${money(b.result)}</td>
+        <td class="r">${b.trades}${b.trades ? ' (' + Math.round(100 * b.won / b.trades) + '% won)' : ''}</td><td class="r">${b.open}</td>
+        <td class="r ${tone(b.ghostNet)}" title="Flips this book's limits skipped, followed on paper anyway">${b.ghostTrades ? money(b.ghostNet) + ' / ' + b.ghostTrades : '—'}</td>
+        <td class="r">${b.medianDelayMs != null ? (b.medianDelayMs / 1000).toFixed(1) + ' s' : '—'}</td><td>${verdict}</td></tr>`;
+    };
+    el.innerHTML = `<div class="fl-var"><div class="fl-bar"><h2>Rule variants (paper)</h2><div class="fl-sum">Since ${esc(v.startedAt.slice(0, 10))} · control (this book): <b class="${tone(v.controlNet)}">${money(v.controlNet)}</b></div></div>
+      <div class="tablewrap fl"><div class="scroll"><table><thead><tr><th>Book</th><th>Rule</th><th class="r">Result</th><th class="r">Flips</th><th class="r">Open</th><th class="r">Skipped flips (result / count)</th><th class="r">Delay</th><th>Decision</th></tr></thead>
+      <tbody>${v.books.map(row).join('')}</tbody></table></div></div>
+      <p class="foot">${esc(v.rule)} A and B risk $50 per flip with up to 6 open; C is this book's own selection without limits. Same live trades and prices, decided as they arrive, so no result can use the future.</p></div>`;
   }
   async function load() {
     if (busy || stopped) return; busy = true;
