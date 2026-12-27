@@ -3421,6 +3421,30 @@
             line-height: 1.8;
         }
         .faq-item.open .faq-answer { max-height: 400px; }
+
+        /* Phones only: same content, less wasted space */
+        @media (max-width: 600px) {
+            body section.how-it-works-section, body section.trading-rules-section, body section.pricing-section,
+            body section.payouts-section, body section.program-specs-section, body section.profit-calculator-section,
+            body section.newsletter-section, body section.values-section, body section.btt-section,
+            body section.faq-section { padding: 56px 16px; }
+            body .newsletter-section .newsletter-container { padding: 32px 16px; }
+            body .profit-calculator-section .calculator-content { padding: 16px 12px; }
+            body .profit-calculator-section .calculator-results { padding: 20px 16px; }
+            body .profit-calculator-section .calculator-subheading { margin-bottom: 32px; }
+            body .how-it-works-section .hiw-header, body .pricing-section .pricing-header,
+            body .payouts-section .payouts-header { margin-bottom: 32px; }
+            body .pricing-section .challenge-tabs-wrap, body .program-specs-section .specs-header,
+            body .values-section .values-grid { margin-bottom: 32px; }
+            body .values-section .values-card { padding: 24px 20px; }
+            body .payouts-section .payouts-grid { grid-template-columns: 1fr; }
+            body .payouts-section .payout-card { padding: 24px 20px; }
+            .hero-stats { gap: 12px; }
+            .hero-stats .stat { flex: 1; min-width: 0; }
+            .hero-stats .stat-value { font-size: 1.55rem !important; line-height: 2.4rem; white-space: nowrap; }
+            .hero-stats .stat-label { font-size: .66rem; letter-spacing: .06em; }
+            .hero-stats .stat:last-child .stat-value { font-size: 1.15rem !important; }
+        }
     </style>
 </head>
 <body>
@@ -3462,6 +3486,7 @@
             </div>
         </li>
         <li><a href="about.html">About</a></li>
+        <li><a href="payouts.html">Payouts</a></li>
         <li><a href="downloads.html">Download App</a></li>
         <li><a href="#faq">FAQ</a></li>
         <li><a href="terms.html">T&amp;Cs</a></li>
@@ -3555,10 +3580,6 @@
     <div class="trust-item">
         <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd"/></svg>
         <span>Bi-Weekly <strong>Payouts</strong></span>
-    </div>
-    <div class="trust-item">
-        <svg viewBox="0 0 20 20" fill="currentColor"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
-        <span>Review us · Get <strong>15% Back</strong></span>
     </div>
 </div>
 
@@ -3810,11 +3831,11 @@
             <div class="rule-card">
                 <h3 class="rule-card-title">Key Rules</h3>
                 <ul class="rule-list">
-                    <li>Scalping allowed</li>
-                    <li>News trading allowed</li>
-                    <li>EAs & bots allowed</li>
-                    <li>Weekend holding allowed</li>
-                    <li>Flexible trading days (varies by challenge)</li>
+                    <li>Scalping allowed (Stages 3 and 4 count profit after 5 minutes)</li>
+                    <li>News trading allowed on Stages 1 and 2</li>
+                    <li>Bots allowed through the IPFX API</li>
+                    <li>Weekend holding allowed, except on Stage 2</li>
+                    <li>No copy trading</li>
                 </ul>
             </div>
 
@@ -4090,12 +4111,54 @@
     </div>
 </section>
 
+<!-- Backtest Teaser Section -->
+<section class="btt-section reveal-section">
+    <div class="btt-inner">
+        <div class="btt-left">
+            <div class="btt-eyebrow">Free Service &mdash; No Account Required</div>
+            <h2>Let Our Quant Team<br>Backtest Your Strategy</h2>
+            <p>Submit your strategy — in code or plain English — and our analysts run it against years of real institutional-grade data. We find the weaknesses, suggest improvements, and tell you which instruments suit your logic best.</p>
+            <div class="btt-bullets">
+                <div class="btt-bullet"><span class="btt-dot"></span>Institutional-level backtest across 5+ years of data</div>
+                <div class="btt-bullet"><span class="btt-dot"></span>Strategy improvement notes from a human analyst</div>
+                <div class="btt-bullet"><span class="btt-dot"></span>Instrument recommendations based on your edge</div>
+                <div class="btt-bullet"><span class="btt-dot"></span>Results in 3–5 business days — completely free</div>
+            </div>
+            <a href="backtest.html" class="btt-cta">Submit Your Strategy →</a>
+        </div>
+        <div class="btt-right">
+            <div class="btt-card">
+                <div class="btt-card-header">
+                    <div class="btt-card-dot red"></div>
+                    <div class="btt-card-dot amber"></div>
+                    <div class="btt-card-dot green"></div>
+                    <span class="btt-card-title">Backtest Report — EMA Crossover H1</span>
+                </div>
+                <div class="btt-card-body">
+                    <div class="btt-metric"><span class="btt-metric-label">Win Rate</span><span class="btt-metric-val pos">63.4%</span></div>
+                    <div class="btt-metric"><span class="btt-metric-label">Profit Factor</span><span class="btt-metric-val pos">1.87</span></div>
+                    <div class="btt-metric"><span class="btt-metric-label">Max Drawdown</span><span class="btt-metric-val neg">−12.3%</span></div>
+                    <div class="btt-metric"><span class="btt-metric-label">Sharpe Ratio</span><span class="btt-metric-val pos">1.42</span></div>
+                    <div class="btt-metric"><span class="btt-metric-label">Total Trades</span><span class="btt-metric-val">847</span></div>
+                    <div class="btt-metric"><span class="btt-metric-label">Test Period</span><span class="btt-metric-val">Jan 2019 – Dec 2024</span></div>
+                    <div class="btt-divider"></div>
+                    <div class="btt-analyst-note">
+                        <div class="btt-analyst-label">Analyst Note</div>
+                        <div class="btt-analyst-text">Strong edge on GBPJPY and EURJPY — currently underperforming on EURUSD due to ranging conditions 2022–23. Recommend adding ADX &gt; 25 filter. See full report for instrument rankings.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- Program Specifications Section -->
 <section class="program-specs-section">
     <div class="specs-container">
         <div class="specs-header reveal-section">
             <span class="specs-label">Comprehensive Program Overview</span>
             <h2>Program Specifications</h2>
+            <p style="color:var(--muted);margin-top:1rem">Infinity Challenge, the programme open now. These are the rules for new runs; earlier runs keep theirs. Full detail in the <a href="terms.html" style="color:#80a7ff">Terms</a>.</p>
         </div>
 
         <div class="specs-grid reveal-stagger">
@@ -4107,43 +4170,43 @@
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Unlimited trading period - take your time to hit targets</span>
+                        <span>No time limit to reach a target</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Minimum 5 trading days required to complete evaluation</span>
+                        <span>At least 5 winning days in Stage 1 and 10 in Stage 2; Stage 3 needs 60 counted trades over 15 trading days</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Leverage 1:100 on all trading instruments</span>
+                        <span>Leverage: 1:30 forex, 1:15 metals, indices and energies, 1:1 crypto</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Holding trades overnight and over the weekend is allowed</span>
+                        <span>Overnight holding allowed. No weekend holding on Stage 2: open trades close Friday 20:45 UTC</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>No restrictions on news trading - trade through high-impact events</span>
+                        <span>News trading allowed on Stages 1 and 2. On Stages 3 and 4, no new orders or stop changes 5 minutes either side of high-impact news</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Expert Advisors (EAs) and copy trading allowed</span>
+                        <span>Bots allowed through the IPFX API. No MetaTrader EAs and no copy trading</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Assets available: Forex, Indices, Commodities and Metals</span>
+                        <span>Forex, indices, commodities, metals and crypto. Crypto and JPN225 profit does not count on Stage 3</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
@@ -4162,7 +4225,7 @@
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Account sizes: $10K, $25K, $50K, $100K, up to $200K</span>
+                        <span>Stages: $50K, then $100K, then $10K, then Stage 4 from $25K (agreed individually, not guaranteed)</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
@@ -4174,37 +4237,37 @@
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Challenge fee credited with your first eligible payout</span>
+                        <span>Free to start: one Stage 1 attempt each calendar month</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Request a payout once 7 days have passed since your last one</span>
+                        <span>First payout after Stage 3: US$500 minimum, US$700 maximum</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>First Infinity withdrawal after Stage 3 completion and the $500 minimum</span>
+                        <span>Stage 4: payouts every 14 days unless your written agreement says otherwise, US$500 minimum</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Multiple payout methods: Bank transfer, PayPal and Wise</span>
+                        <span>Payout methods: bank transfer, PayPal or wire</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Automatic capital scaling based on consistent performance</span>
+                        <span>Payouts usually processed in 1–5 business days, after an identity check</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>No withdrawal fees - keep 100% of your profit split</span>
+                        <span>Stage 4 scaling is reviewed, not automatic</span>
                     </li>
                 </ul>
             </div>
@@ -4217,37 +4280,49 @@
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Maximum daily loss: 5% of initial balance</span>
+                        <span>Stage 1: 8% target, 2.5% daily loss, 6% maximum loss</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Maximum overall loss: 10% of initial balance</span>
+                        <span>Stage 2: 10% target, 2% daily loss, 6% maximum loss</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Minimum 5 trading days required in evaluation phase</span>
+                        <span>Stage 3: 6% target, 3% daily loss, 8% maximum loss</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>No consistency rules - trade your way</span>
+                        <span>Stage 4: 4% daily loss, 10% maximum loss</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Copy trading and EAs allowed</span>
+                        <span>Stages 1 and 2: no stop loss or risk-per-trade limit needed. Stage 3: stop loss on every trade, 0.5% risk. Stage 4: stop loss, 0.75% risk</span>
                     </li>
                     <li>
                         <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                         </svg>
-                        <span>Unlimited trading period during evaluation</span>
+                        <span>Daily profit counted up to 2% on Stage 1 and 1% on Stage 2</span>
+                    </li>
+                    <li>
+                        <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+                        </svg>
+                        <span>Consistency: on Stage 2 your 3 best trades are at most half the profit. Stage 3 adds a score of 1.5, best day up to 35% and top 3 wins up to 40%</span>
+                    </li>
+                    <li>
+                        <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+                        </svg>
+                        <span>On Stages 3 and 4, profit from trades closed within 5 minutes does not count</span>
                     </li>
                 </ul>
             </div>
@@ -4440,47 +4515,6 @@
     </div>
 </section>
 
-<!-- Backtest Teaser Section -->
-<section class="btt-section reveal-section">
-    <div class="btt-inner">
-        <div class="btt-left">
-            <div class="btt-eyebrow">Free Service &mdash; No Account Required</div>
-            <h2>Let Our Quant Team<br>Backtest Your Strategy</h2>
-            <p>Submit your strategy — in code or plain English — and our analysts run it against years of real institutional-grade data. We find the weaknesses, suggest improvements, and tell you which instruments suit your logic best.</p>
-            <div class="btt-bullets">
-                <div class="btt-bullet"><span class="btt-dot"></span>Institutional-level backtest across 5+ years of data</div>
-                <div class="btt-bullet"><span class="btt-dot"></span>Strategy improvement notes from a human analyst</div>
-                <div class="btt-bullet"><span class="btt-dot"></span>Instrument recommendations based on your edge</div>
-                <div class="btt-bullet"><span class="btt-dot"></span>Results in 3–5 business days — completely free</div>
-            </div>
-            <a href="backtest.html" class="btt-cta">Submit Your Strategy →</a>
-        </div>
-        <div class="btt-right">
-            <div class="btt-card">
-                <div class="btt-card-header">
-                    <div class="btt-card-dot red"></div>
-                    <div class="btt-card-dot amber"></div>
-                    <div class="btt-card-dot green"></div>
-                    <span class="btt-card-title">Backtest Report — EMA Crossover H1</span>
-                </div>
-                <div class="btt-card-body">
-                    <div class="btt-metric"><span class="btt-metric-label">Win Rate</span><span class="btt-metric-val pos">63.4%</span></div>
-                    <div class="btt-metric"><span class="btt-metric-label">Profit Factor</span><span class="btt-metric-val pos">1.87</span></div>
-                    <div class="btt-metric"><span class="btt-metric-label">Max Drawdown</span><span class="btt-metric-val neg">−12.3%</span></div>
-                    <div class="btt-metric"><span class="btt-metric-label">Sharpe Ratio</span><span class="btt-metric-val pos">1.42</span></div>
-                    <div class="btt-metric"><span class="btt-metric-label">Total Trades</span><span class="btt-metric-val">847</span></div>
-                    <div class="btt-metric"><span class="btt-metric-label">Test Period</span><span class="btt-metric-val">Jan 2019 – Dec 2024</span></div>
-                    <div class="btt-divider"></div>
-                    <div class="btt-analyst-note">
-                        <div class="btt-analyst-label">Analyst Note</div>
-                        <div class="btt-analyst-text">Strong edge on GBPJPY and EURJPY — currently underperforming on EURUSD due to ranging conditions 2022–23. Recommend adding ADX &gt; 25 filter. See full report for instrument rankings.</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
 <!-- FAQ Section -->
 <section class="faq-section" id="faq">
     <div class="faq-container">
@@ -4594,6 +4628,7 @@
             <h4>Company</h4>
             <ul>
                 <li><a href="/about.html">About Us</a></li>
+                <li><a href="/payouts.html">Payouts</a></li>
                 <li><a href="/legit.html">Is IPFX legit?</a></li>
                 <li><a href="/contact.html">Contact</a></li>
                 <li><a href="/faq.html">FAQ</a></li>

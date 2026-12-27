@@ -10,6 +10,7 @@ import { TickStore, createCandles, rateLimiter } from './candles.mjs';
 import { BarStore } from './bars.mjs';
 import { fxcmRates, relayStats } from './fxcm-relay.mjs';
 import { Copier } from './copier.mjs';
+import { createEarnings } from './earnings.mjs';
 import { News } from './news.mjs';
 import { createFeedLog } from './feed-log.mjs';
 import { impact as videoImpact } from './video-impact.mjs';
@@ -49,6 +50,7 @@ async function rpc(name, args) {
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
+const earnings = createEarnings({ rpc, log: (...a) => log(...a) });
 async function engine(body) {
   const r = await fetch(`${SB_URL}/functions/v1/trading-engine`, {
     method: 'POST', headers: { apikey: SB_ANON, Authorization: `Bearer ${SB_ANON}`, 'Content-Type': 'application/json', 'x-hub-secret': SECRET },
@@ -197,6 +199,11 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify(out.body));
     }
     // FXCM relay for the engine while rates.fxcm.com serves an expired certificate (fxcm-relay.mjs). Secret only.
+    // Public Payouts page: the latest winning Infinity trades, anonymous, from the copy held in memory (hub/earnings.mjs).
+    if (req.method === 'GET' && req.url === '/earnings') {
+      res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=30' });
+      return res.end(JSON.stringify(earnings.snapshot()));
+    }
     if (req.method === 'GET' && req.url === '/fxcm-rates') {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
       try { const xml = await fxcmRates(); res.writeHead(200, { 'Content-Type': 'application/xml', 'Cache-Control': 'no-store' }); return res.end(xml); }
@@ -209,6 +216,7 @@ const server = http.createServer(async (req, res) => {
       const list = Array.isArray(body.e) ? body.e.slice(0, 50) : [body];
       const r = list.map((ev) => copier.onIntent(ev));
       for (const ev of list) { flipBook.onIntent(ev); if (shadowOn) flipShadow.onIntent(ev); }
+      if (list.some((ev) => ev.k === 'close' || ev.k === 'partial')) earnings.poke();
       return send(res, 200, { ok: true, r });
     }
     // Flipped book paper test: the full report (results, open trades, recent trades). Secret only.
@@ -489,6 +497,7 @@ setInterval(() => {
 server.listen(PORT, '127.0.0.1', () => log(`ipfx-hub listening on ${PORT}, risk ${RISK_MODE}, ${restoredTicks} ticks restored, ${restoredBars} own 1m bars (+${seededBars} from ticks)`));
 news.start();
 copier.start();
+earnings.start();
 if (env.HUB_FLIP_BOOK !== 'off') flipBook.start();
 if (shadowOn) flipShadow.start();
 if (env.HUB_CONTENT !== 'off') content.start();
