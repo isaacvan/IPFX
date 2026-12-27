@@ -1,0 +1,19 @@
+[Unit]
+Description=IPFX backtest price history: fetch the new weeks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ipfxhub
+WorkingDirectory=/opt/ipfx-backtest
+ExecStart=/usr/local/bin/node --max-old-space-size=3000 /opt/ipfx-backtest/hub/backtest/fetch-data.mjs /var/lib/ipfx-backtest
+Nice=19
+MemoryMax=4G
+CPUQuota=100%
+TimeoutStartSec=3h
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/ipfx-backtest

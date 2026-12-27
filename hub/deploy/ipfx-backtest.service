@@ -1,0 +1,29 @@
+[Unit]
+Description=IPFX backtest service (tests strategies from the website form; the owner approves each report before it is sent)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ipfxhub
+WorkingDirectory=/opt/ipfx-backtest
+EnvironmentFile=/etc/ipfx-hub.env
+EnvironmentFile=/etc/ipfx-mail.env
+EnvironmentFile=/etc/ipfx-inbox.env
+Environment=BACKTEST_DATA=/var/lib/ipfx-backtest
+Environment=BACKTEST_STATE=/var/lib/ipfx-backtest/state
+ExecStart=/usr/local/bin/node /opt/ipfx-backtest/hub/backtest/worker.mjs serve
+Restart=always
+RestartSec=10
+# Testing is heavy but never urgent: the price hub always comes first.
+Nice=15
+MemoryMax=5G
+CPUQuota=150%
+StateDirectory=ipfx-backtest
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

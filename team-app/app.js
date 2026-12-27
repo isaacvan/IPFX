@@ -92,10 +92,11 @@
     out: '<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
     send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+    test: '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7.5 15h9"/>',
     server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   };
   const ic = (name, color, big) => `<span class="ic ${color}${big ? ' big' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg></span>`;
-  const TAB = { inbox: ['inbox', 'blue'], today: ['today', 'violet'], results: ['results', 'green'], stages: ['stages', 'amber'], more: ['more', 'cyan'] };
+  const TAB = { inbox: ['inbox', 'blue'], today: ['today', 'violet'], results: ['results', 'green'], stages: ['stages', 'amber'], more: ['more', 'cyan'], backtests: ['test', 'blue'] };
   let curTab = 'inbox';
 
   function toast(text, bad = false) {
@@ -125,15 +126,98 @@
   function setBar(html) { bar.innerHTML = html ? `<div class="actionbar">${html}</div>` : ''; main.classList.toggle('withbar', !!html); }
   addEventListener('scroll', () => top.classList.toggle('scrolled', scrollY > 4), { passive: true });
 
+  // ---------- Backtests (Oracle ipfx-backtest, hub.ipfxcapital.com/backtests/*): approve reports before they go out ----------
+  // A report sends itself 24 hours after it is ready unless it is held, discarded or sent first.
+  let testBox = 'open';
+  function testBadge(items) {
+    const n = (items || []).filter((t) => t.status === 'ready' || t.status === 'failed').length, b = $('badgeTests');
+    if (b) { b.textContent = n > 99 ? '99+' : n; b.classList.toggle('hide', !n); }
+    return n;
+  }
+  function inTime(ms) { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 90 ? Math.round(m / 60) + 'h' : m + 'm'; }
+  function testChips(t) {
+    const c = [];
+    if (t.status === 'ready') c.push(t.autoSendAt ? `<span class="chip blue">Sends itself in ${inTime(t.autoSendAt)}</span>` : '<span class="chip orange">Waiting for you</span>');
+    if (t.status === 'queued') c.push('<span class="chip">In the queue</span>');
+    if (t.status === 'running') c.push('<span class="chip blue">Testing…</span>');
+    if (t.status === 'failed') c.push('<span class="chip red">Needs attention</span>');
+    if (t.status === 'sent') c.push(`<span class="chip">Sent ${esc(ago(new Date(t.sentAt).toISOString()))}${t.sentBy === 'auto' ? ' automatically' : ''}</span>`);
+    if (t.status === 'discarded') c.push('<span class="chip">Discarded</span>');
+    if (t.verdict) c.push(`<span class="chip">${esc(t.verdict)}</span>`);
+    return c.join('');
+  }
+  async function Backtests(_, g) {
+    header({ title: 'Backtests', right: refreshBtn });
+    const load = async () => {
+      const j = await hub('/backtests/list?box=' + testBox);
+      if (testBox === 'open') testBadge(j.items);
+      if (!live(g)) return;
+      const noKey = j.claude === false ? '<div class="errbox">New requests cannot be read until the Claude API key is added: <a href="#more" style="color:inherit;font-weight:650">More, then Inbox server, then Add Claude API key</a>.</div>' : '';
+      main.innerHTML = `${noKey}<div class="seg" role="tablist"><button type="button" role="tab" data-box="open" aria-selected="${testBox === 'open'}">To check</button><button type="button" role="tab" data-box="done" aria-selected="${testBox === 'done'}">Done</button></div>
+        ${j.items.length ? `<div class="list">${j.items.map((t) => `<button class="cell" type="button" data-id="${esc(t.id)}">${ic('test', 'blue')}<span class="b">
+          <span class="l1"><span class="who">${esc(t.strategy)}</span><span class="t">${esc(ago(new Date(t.submittedAt).toISOString()))}</span></span>
+          <span class="subj">${esc(t.name)}</span><span class="chips">${testChips(t)}</span></span></button>`).join('')}</div>`
+          : `<div class="empty">${testBox === 'open' ? 'No reports waiting. Requests from the backtest page appear here.' : 'Sent and discarded reports appear here.'}</div>`}
+        <p class="note">A finished report sends itself after 24 hours unless you hold or discard it. Requests with anything unusual wait for you.</p>`;
+    };
+    main.onclick = (e) => {
+      const b = e.target.closest('[data-box]'); if (b) { testBox = b.dataset.box; load().catch((x) => toast(x.message, true)); }
+      const c = e.target.closest('[data-id]'); if (c) location.hash = 'test/' + c.dataset.id;
+    };
+    $('refresh').onclick = () => load().then(() => toast('Updated')).catch((x) => toast(x.message, true));
+    await load();
+    timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 30000);
+  }
+  const ask = (title, text, ok, danger) => sheet(`<h3>${esc(title)}</h3><p>${esc(text)}</p><div class="btns"><button class="btn ${danger ? '' : 'primary'}" type="button" data-ok>${esc(ok)}</button><button class="btn" type="button" data-close>Cancel</button></div>`,
+    (s, close) => s.querySelector('[data-ok]').addEventListener('click', () => close(true)));
+  async function Test(id, g) {
+    header({ title: 'Backtest', back: { label: 'Backtests', hash: 'backtests' } });
+    let note = null;
+    const load = async () => {
+      const t = (await hub('/backtests/job/' + encodeURIComponent(id))).job;
+      if (!live(g)) return;
+      const act = async (action, body, done) => {
+        try { await hub(`/backtests/${action}/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify(body || {}), timeout: 30000 }); toast(done); await load(); }
+        catch (x) { toast(x.message, true); }
+      };
+      main.innerHTML = `
+        <div class="card"><div style="font-weight:700;font-size:19px;overflow-wrap:anywhere">${esc(t.strategy)}</div>
+          <div class="note" style="margin:4px 0 0">${esc(t.name)} · ${esc(t.email)} · asked ${esc(when(new Date(t.submittedAt).toISOString()))}</div>
+          <div class="chips">${testChips(t)}</div></div>
+        ${t.holdReason || t.error ? `<div class="h2">For you</div><div class="ownernote"><b>${t.error ? 'Problem' : 'Not sending by itself'}</b>${esc(t.error || t.holdReason)}</div>` : ''}
+        <div class="h2">What they wrote</div>
+        <div class="card"><div class="note" style="margin:0 0 6px">${esc([t.request.instruments, t.request.timeframe, t.request.format].filter(Boolean).join(' · '))}</div><div class="mailtext">${esc(t.request.description)}</div></div>
+        ${t.summary ? `<div class="h2">What was tested</div><div class="card"><div class="mailtext">${esc([t.summary, ...t.assumptions.map((a) => '• ' + a), ...t.omitted.map((a) => '• Not tested: ' + a)].join('\n'))}</div></div>` : ''}
+        ${t.html ? `<div class="h2">The email they will get</div><iframe id="mailview" title="Email preview" sandbox="allow-same-origin" style="width:100%;border:0;border-radius:14px;background:#0a0a0c;min-height:480px"></iframe>` : ''}
+        ${t.status === 'ready' && t.kind === 'report' ? '<button class="more" type="button" id="editNote">Change the analyst note</button>' : ''}
+        ${t.status === 'ready' ? '<div class="btns" style="margin-top:14px;display:flex;gap:10px"><button class="btn" type="button" id="hold">Hold</button><button class="btn" type="button" id="discard">Discard</button></div>' : ''}
+        ${t.status === 'failed' ? '<div style="margin-top:14px;display:flex;gap:10px"><button class="btn primary" type="button" id="retry">Run again</button><button class="btn" type="button" id="discard">Discard</button></div>' : ''}
+        ${note ? '<p class="note">Your new note goes in the email when you tap Send now.</p>' : ''}`;
+      const view = $('mailview');
+      if (view) { view.onload = () => { view.style.height = view.contentDocument.documentElement.scrollHeight + 'px'; }; view.srcdoc = t.html; }
+      setBar(t.status === 'ready' ? '<button class="btn primary" type="button" id="sendNow">Send now</button>' : '');
+      $('sendNow')?.addEventListener('click', async () => { if (await ask('Send this report?', 'It goes to ' + t.email + ' now.', 'Send now')) act('send', note ? { note } : {}, 'Sent to ' + t.email); });
+      $('hold')?.addEventListener('click', () => act('hold', {}, 'Held: it will not send by itself'));
+      $('retry')?.addEventListener('click', () => act('retry', {}, 'Running again'));
+      $('discard')?.addEventListener('click', async () => { if (await ask('Discard this request?', 'Nothing is sent to them.', 'Discard', true)) act('discard', {}, 'Discarded'); });
+      $('editNote')?.addEventListener('click', async () => {
+        const next = await sheet(`<h3>Analyst note</h3><textarea id="noteIn" style="min-height:180px">${esc(note ?? t.note)}</textarea><div class="btns"><button class="btn primary" type="button" data-ok>Keep this note</button><button class="btn" type="button" data-close>Cancel</button></div>`,
+          (s, close) => s.querySelector('[data-ok]').addEventListener('click', () => close(s.querySelector('#noteIn').value.trim())));
+        if (next) { note = next; toast('Saved for sending'); load(); }
+      });
+    };
+    await load();
+  }
+
   // ---------- router ----------
   let view = null, timer = null, gen = 0;
   function route() {
     clearInterval(timer); timer = null; gen++;
     const [name, id] = (location.hash.slice(1) || 'inbox').split('/');
     setBar('');
-    const views = { inbox: Inbox, msg: Message, reply: Reply, today: Today, results: Results, stages: Stages, more: More };
+    const views = { inbox: Inbox, msg: Message, reply: Reply, today: Today, results: Results, stages: Stages, more: More, backtests: Backtests, test: Test };
     view = views[name] || Inbox;
-    setTab({ msg: 'inbox', reply: 'inbox' }[name] || name);
+    setTab({ msg: 'inbox', reply: 'inbox', test: 'backtests' }[name] || name);
     scrollTo(0, 0);
     view(id, gen).catch((e) => { if (!/sign in|two-step|Signed out/.test(e.message)) main.innerHTML = `<div class="errbox">${esc(e.message)}</div><button class="btn" type="button" onclick="location.reload()">Try again</button>`; });
   }
@@ -368,10 +452,11 @@
   async function Today(_, g) {
     header({ title: 'Today', right: refreshBtn });
     const load = async () => {
-      const [o, fb, ib] = await Promise.all([
+      const [o, fb, ib, bt] = await Promise.all([
         edge('admin-console', { action: 'overview' }),
         edge('admin-console', { action: 'feedback_list', status: 'new', page_size: 20 }).catch(() => null),
         hub('/inbox/list?box=open').catch(() => null),
+        hub('/backtests/list?box=open').catch(() => null),
       ]);
       if (!live(g)) return;
       if (o.is_admin === false) { main.innerHTML = '<div class="errbox">This account does not have team access.</div>'; return; }
@@ -384,6 +469,8 @@
       const att = [];
       if (halted) att.push(['Trading is paused for everyone', o.platform.halted_reason || 'Platform halt is on', '/admin.html', 'bad', 'pause', 'red']);
       if (waiting) att.push([`${waiting} email${waiting === 1 ? '' : 's'} to answer`, 'Drafts are ready in the Inbox', '#inbox', '', 'mail', 'blue']);
+      const tests = bt ? testBadge(bt.items) : 0;
+      if (tests) att.push([`${tests} backtest${tests === 1 ? '' : 's'} to check`, 'Reports waiting for your approval', '#backtests', '', 'test', 'blue']);
       if (requested) att.push([`${requested} payout request${requested === 1 ? '' : 's'} waiting`, 'Approve or void each request', '/admin.html', '', 'money', 'green']);
       if (noGo) att.push([`${noGo} trader${noGo === 1 ? '' : 's'} flagged risk no-go`, 'Review before any book change', '/admin.html', '', 'warn', 'red']);
       if (newFb) att.push([`${newFb} new feedback message${newFb === 1 ? '' : 's'}`, 'From the website', '/team-feedback.html', '', 'chat', 'violet']);
@@ -508,7 +595,7 @@
         <div class="row2 ico">${ic('server', 'grey')}<span class="grow">Emails stored</span><span class="r">${num(h.total)}</span></div>
         <button class="row2 cell" type="button" id="keyBtn"><span style="color:#5b8cff;font-weight:650">${h.claude ? 'Replace Claude API key' : 'Add Claude API key'}</span></button>
         <div id="keyForm" hidden style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
-          <label class="note" for="keyIn" style="margin:0">Paste the key from console.anthropic.com (API Keys). It starts with sk-ant-. It is checked with Anthropic, saved on the server for the inbox only, and never shown again.</label>
+          <label class="note" for="keyIn" style="margin:0">Paste the key from console.anthropic.com (API Keys). It starts with sk-ant-. It is checked with Anthropic, saved on the server for the inbox and backtests only, and never shown again.</label>
           <input id="keyIn" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-…" style="font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.35);color:inherit">
           <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="keyCancel">Cancel</button><button type="button" class="btn primary" id="keySave">Save key</button></div>
           <div class="note" id="keyMsg" style="margin:0"></div>
@@ -597,11 +684,18 @@
       { id: '20261219-dddddddddddd', receivedAt: t(3000), alias: 'enquiries', from: { name: '', address: 'noreply@example.com' }, subject: 'Your weekly report', status: 'new', automated: true, summary: 'Automatic newsletter', attachments: 0 },
     ];
     const png = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"><rect width="200" height="400" fill="#1f2937"/><text x="20" y="200" fill="#9ca3af" font-size="16">screenshot</text></svg>');
+    const tests = [
+      { id: 'a', status: 'ready', strategy: 'EMA Crossover H1', name: 'Sample Trader', email: 'trader@example.com', submittedAt: Date.now() - 3600e3, autoSendAt: Date.now() + 23 * 3600e3, verdict: 'Weak: could be luck' },
+      { id: 'b', status: 'ready', strategy: 'London breakout', name: 'Another Trader', email: 'other@example.com', submittedAt: Date.now() - 40 * 864e5, autoSendAt: null, holdReason: 'Asked before this service started: check it is still wanted', verdict: 'No edge after costs' },
+    ];
     session = { user: { email: 'owner@example.com' } };
     auth = async () => 'demo';
     hub = async (path, o = {}) => {
       await new Promise((r) => setTimeout(r, 150));
       if (o.blob) return fetch(png).then((r) => r.blob());
+      if (path.startsWith('/backtests/list')) return { ok: true, claude: true, items: /done/.test(path) ? [] : tests };
+      if (path.startsWith('/backtests/job/')) return { ok: true, job: { ...tests[0], kind: 'report', request: { instruments: 'GBPJPY, EURUSD', timeframe: 'H1', format: 'plain_english', description: 'Buy when EMA 20 crosses above EMA 50. Stop 2 ATR, target 2R.' }, summary: 'EMA 20/50 crossover on H1, both directions.', assumptions: ['ATR length 14.'], omitted: [], note: 'Sample analyst note.', html: '<body style="background:#0a0a0c;color:#fff;font:14px sans-serif;padding:20px">Sample report email</body>' } };
+      if (path.startsWith('/backtests/')) return { ok: true };
       if (path.startsWith('/inbox/list')) return { ok: true, items: /done/.test(path) ? [] : items, counts: { open: 3, waiting: 2 }, claude: true };
       if (path.startsWith('/inbox/msg/')) return { ok: true, msg, thread: [{ id: 'x', receivedAt: t(9000), subject: 'My challenge issues', text: 'Why is my target not reached?', sent: [{ at: t(8900), body: '...' }] }], footer: 'IPFX Capital - ipfxcapital.com - Simulated environment: all trading is on virtual capital.' };
       if (path.startsWith('/inbox/send')) return { ok: true };
@@ -618,5 +712,5 @@
   }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && (location.hash || '#inbox').startsWith('#inbox')) route(); });
-  auth().then(route).catch(() => {});
+  auth().then(route).then(() => hub('/backtests/list?box=open')).then((j) => testBadge(j.items)).catch(() => {});
 })();

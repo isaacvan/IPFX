@@ -1,0 +1,11 @@
+{
+  "name": "ipfx-backtest",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "IPFX backtest service: tests strategies from the website form on 1-minute history",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0"
+  }
+}

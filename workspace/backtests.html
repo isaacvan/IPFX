@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive">
+<title>Backtests · IPFX Team</title><link rel="icon" href="/desktop/build/icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="/assets/css/team-os.css?v=20261016b">
+<style>
+.os-content{max-width:1500px;padding-left:24px;padding-right:24px}
+.bt{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);gap:18px;align-items:start;margin-top:16px}
+.bt-list{display:flex;flex-direction:column;gap:8px}
+.bt-item{font:inherit;text-align:left;width:100%;padding:11px 13px;border-radius:12px;border:.5px solid var(--hair);background:var(--raised);color:var(--ink);cursor:pointer}
+.bt-item[aria-selected="true"]{border-color:var(--ink2);background:rgba(127,140,160,.16)}
+.bt-item b{display:block;font-size:14px;overflow-wrap:anywhere}
+.bt-item span{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
+.tabs{display:flex;gap:6px}
+.tabs button{font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;border:.5px solid var(--hair);background:var(--raised);color:var(--ink2);cursor:pointer}
+.tabs button[aria-selected="true"]{background:rgba(127,140,160,.18);color:var(--ink);border-color:var(--ink2);font-weight:600}
+.bt-box{border:.5px solid var(--hair);border-radius:14px;background:var(--raised);padding:16px 18px;margin-bottom:12px}
+.bt-box h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.bt-box p{margin:0;font-size:13.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bt-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#btMail{width:100%;border:0;border-radius:14px;background:#0a0a0c;min-height:520px}
+#btNote{width:100%;min-height:90px;font:inherit;font-size:13px;padding:9px 11px;border-radius:10px;border:.5px solid var(--hair);background:transparent;color:var(--ink)}
+@media (max-width:900px){.bt{grid-template-columns:1fr}}
+</style>
+<script src="/assets/vendor/supabase-js-2.57.4.js"></script></head>
+<body><div class="os-app">
+  <nav class="os-side" id="osSide" aria-label="Team workspace"></nav>
+  <div class="os-pane">
+    <header class="os-toolbar"><h1 id="osTitle">Backtests</h1><div class="row"><span class="status" id="osStatus" role="status">Loading…</span><button class="btn sm" id="refreshBtn" type="button">Refresh</button></div></header>
+    <main class="os-content">
+      <p class="lede">Requests from the backtest page. The server turns each one into rules, tests them and writes the report. A finished report sends itself after 24 hours unless you hold or discard it. Requests with anything unusual wait for you.</p>
+      <div class="tabs" role="tablist"><button type="button" role="tab" data-box="open" aria-selected="true">To check</button><button type="button" role="tab" data-box="done" aria-selected="false">Done</button></div>
+      <div class="bt"><div class="bt-list" id="btList"></div><div id="btDetail"></div></div>
+    </main>
+  </div>
+</div>
+<script src="/assets/js/team-shell.js?v=20261228a"></script>
+<script>
+(() => {
+  'use strict';
+  const HUB = 'https://hub.ipfxcapital.com/backtests/';
+  const T = window.TeamOS; T.mount({ page: 'backtests', title: 'Backtests' });
+  const { esc } = T, $ = (id) => document.getElementById(id);
+  const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && /[?&]demo\b/.test(location.search);
+  let box = 'open', picked = null, shown = '';
+
+  async function hub(path, body) {
+    if (local) return demo(path);
+    const { data: { session } } = await T.sb.auth.getSession();
+    if (!session) { location.replace('/team-login.html?next=' + encodeURIComponent(location.pathname)); throw new Error('Sign in again.'); }
+    const r = await fetch(HUB + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(30000),
+      headers: { Authorization: 'Bearer ' + session.access_token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.ok) throw new Error({ sign_in: 'Sign in again.', two_step: 'Sign in with the two-step code.', not_open: 'This account cannot open backtests.' }[j?.error] || j?.error || 'The backtest server did not answer.');
+    return j;
+  }
+  function when(t) {
+    if (t.status === 'ready') {
+      if (!t.autoSendAt) return 'Waiting for you';
+      const m = Math.max(0, Math.round((t.autoSendAt - Date.now()) / 60000));
+      return 'Sends itself in ' + (m >= 90 ? Math.round(m / 60) + 'h' : m + 'm');
+    }
+    return { queued: 'In the queue', running: 'Testing…', failed: 'Needs attention', sending: 'Sending…', discarded: 'Discarded' }[t.status] ||
+      'Sent ' + T.ukTime(new Date(t.sentAt).toISOString()) + (t.sentBy === 'auto' ? ' automatically' : '');
+  }
+  async function loadList() {
+    const j = await hub('list?box=' + box);
+    T.status(j.claude === false ? 'Claude API key not added' : 'Updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+    $('btList').innerHTML = j.items.length ? j.items.map((t) => `<button type="button" class="bt-item" data-id="${esc(t.id)}" aria-selected="${t.id === picked}">
+      <b>${esc(t.strategy)}</b><span>${esc(t.name)} · ${esc(T.ukTime(new Date(t.submittedAt).toISOString()))}</span><span>${esc(when(t))}${t.verdict ? ' · ' + esc(t.verdict) : ''}</span></button>`).join('')
+      : `<div class="muted">${box === 'open' ? 'No reports waiting.' : 'Nothing sent or discarded yet.'}</div>`;
+    if (picked && !j.items.some((t) => t.id === picked)) { picked = null; shown = ''; }
+    if (!picked) $('btDetail').innerHTML = j.items.length ? '<div class="muted">Pick a request to see the report.</div>' : '';
+    return j.items;
+  }
+  async function loadDetail(force) {
+    if (!picked) return;
+    const t = (await hub('job/' + encodeURIComponent(picked))).job;
+    const key = [t.id, t.status, t.autoSendAt, t.subject, t.html?.length].join('|');
+    if (!force && key === shown) return; // leave the page (and a half-typed note) alone when nothing changed
+    shown = key;
+    const tested = t.summary ? [t.summary, ...t.assumptions.map((a) => '• ' + a), ...t.omitted.map((a) => '• Not tested: ' + a)].join('\n') : '';
+    $('btDetail').innerHTML = `
+      <div class="bt-box"><h3>${esc(when(t))}</h3><p><b>${esc(t.strategy)}</b> · ${esc(t.name)} · ${esc(t.email)}</p>
+        ${t.holdReason || t.error ? `<p style="margin-top:8px;color:var(--amber,#f59e0b)">${esc(t.error || t.holdReason)}</p>` : ''}
+        <div class="bt-acts">${t.status === 'ready' ? '<button class="btn sm primary" type="button" data-do="send">Send now</button><button class="btn sm" type="button" data-do="hold">Hold</button>' : ''}
+          ${t.status === 'failed' ? '<button class="btn sm primary" type="button" data-do="retry">Run again</button>' : ''}
+          ${t.status === 'ready' || t.status === 'failed' || t.status === 'queued' ? '<button class="btn sm" type="button" data-do="discard">Discard</button>' : ''}</div></div>
+      <div class="bt-box"><h3>What they wrote</h3><p class="muted">${esc([t.request.instruments, t.request.timeframe, t.request.format].filter(Boolean).join(' · '))}</p><p>${esc(t.request.description)}</p></div>
+      ${tested ? `<div class="bt-box"><h3>What was tested</h3><p>${esc(tested)}</p></div>` : ''}
+      ${t.status === 'ready' && t.kind === 'report' ? `<div class="bt-box"><h3>Analyst note</h3><textarea id="btNote" maxlength="1200">${esc(t.note)}</textarea><p class="muted">A change here goes in the email when you press Send now.</p></div>` : ''}
+      ${t.html ? '<iframe id="btMail" title="Email preview" sandbox="allow-same-origin"></iframe>' : ''}`;
+    const mail = $('btMail');
+    if (mail) { mail.onload = () => { mail.style.height = mail.contentDocument.documentElement.scrollHeight + 'px'; }; mail.srcdoc = t.html; }
+    $('btDetail').dataset.email = t.email;
+  }
+  async function refresh(force) {
+    try { await loadList(); await loadDetail(force); } catch (e) { T.status('Not loaded'); T.toast(e.message, true); }
+  }
+  async function act(action) {
+    const id = picked, note = $('btNote')?.value.trim();
+    const run = () => hub(`${action}/${encodeURIComponent(id)}`, note && action === 'send' ? { note } : {});
+    try {
+      if (action === 'send' || action === 'discard') {
+        const done = await T.sheet({ title: action === 'send' ? 'Send this report?' : 'Discard this request?', confirm: action === 'send' ? 'Send now' : 'Discard', danger: action === 'discard',
+          text: action === 'send' ? 'It goes to ' + esc($('btDetail').dataset.email) + ' now.' : 'Nothing is sent to them.', onSubmit: run });
+        if (!done) return;
+      } else await run();
+      T.toast({ send: 'Sent', hold: 'Held: it will not send by itself', retry: 'Running again', discard: 'Discarded' }[action]);
+      await refresh(true);
+    } catch (e) { T.toast(e.message, true); }
+  }
+  document.querySelector('.tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-box]'); if (!b) return;
+    box = b.dataset.box; picked = null; shown = '';
+    document.querySelectorAll('[data-box]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    refresh();
+  });
+  $('btList').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) { picked = b.dataset.id; shown = ''; refresh(true); } });
+  $('btDetail').addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
+  $('refreshBtn').addEventListener('click', () => refresh(true));
+
+  // local layout check only (http://127.0.0.1 with ?demo): sample data, no network
+  function demo(path) {
+    const item = { id: 'a', status: 'ready', kind: 'report', strategy: 'EMA Crossover H1', name: 'Sample Trader', email: 'trader@example.com', submittedAt: Date.now() - 3600e3, autoSendAt: Date.now() + 23 * 3600e3, verdict: 'Weak: could be luck' };
+    if (path.startsWith('list')) return { ok: true, claude: true, items: /done/.test(path) ? [] : [item] };
+    return { ok: true, job: { ...item, request: { instruments: 'GBPJPY, EURUSD', timeframe: 'H1', format: 'plain_english', description: 'Buy when EMA 20 crosses above EMA 50.' }, summary: 'EMA 20/50 crossover on H1.', assumptions: ['ATR length 14.'], omitted: [], note: 'Sample analyst note.', html: '<body style="background:#0a0a0c;color:#fff;font:14px sans-serif;padding:20px">Sample report email</body>' } };
+  }
+
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+})();
+</script>
+</body></html>

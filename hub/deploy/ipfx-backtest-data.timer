@@ -1,0 +1,9 @@
+[Unit]
+Description=IPFX backtest price history, weekly while the markets are shut
+
+[Timer]
+OnCalendar=Sun *-*-* 05:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
