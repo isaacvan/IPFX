@@ -1095,7 +1095,7 @@ function quoteStale(q: Quote): boolean {
   const limit = cls === "crypto" ? STALE_MS_CRYPTO : cls === "future" ? STALE_MS_FUTURES : STALE_MS;
   const now = Date.now();
   if (!quoteClockValid(q, now)) return true;
-  if ((q.source === "fxcm-basic" || q.source === "tradelocker" || q.source === "ctrader") && q.feedTs != null) {
+  if ((q.source === "fxcm-basic" || q.source === "tradelocker" || q.source === "ctrader" || q.source === "biquote") && q.feedTs != null) {
     // Feed-level liveness first: if nothing in the whole FXCM feed has moved within the limit, fail closed.
     if (now - q.feedTs > limit) return true;
     // Feed alive: an unchanged price is still the current price, until the symbol has been silent too long.
@@ -3919,7 +3919,7 @@ if (body.action === "sweep") {
     const stale = quoteStale(q);
     if (stale) await logFeedEvent(db, "stale", symbol, `age_ms=${Date.now() - (q.providerTs ?? q.receivedTs)}`);
     return new Response(JSON.stringify({
-      ok: true, symbol, status: stale ? "stale" : (q.source === "fxcm-basic" || q.source === "tradelocker" || q.source === "ctrader" ? "live" : "demo"),
+      ok: true, symbol, status: stale ? "stale" : (q.source === "fxcm-basic" || q.source === "tradelocker" || q.source === "ctrader" || q.source === "biquote" ? "live" : "demo"),
       mid: q.mid, bid: q.bid, ask: q.ask, spread: q.spread,
       min_stop_distance: v2Family(qa?.rules_version) ? q.spread*Number(qa.infinity_rules_snapshot?.stop_spread_multiple) : null,
       pause_until: paused.data?.until_at ?? null,

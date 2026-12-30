@@ -8,7 +8,10 @@
 // pump again within about 15 seconds. The switch is price_feed_state.hub_feed_mode ('live' or 'off').
 // Ported from supabase/functions/trading-engine/index.ts (runQuotePump, pumpFxcmOnce, TradeLockerFeed); tests/hub-price-feed.test.mjs
 // checks the tables below still match the engine's.
+// 30 Dec 2026: FXCM's page stopped answering on 29 Dec. biquote.io (biquote-feed.mjs) is now the main source, with TradeLocker behind it
+// for the markets it can cover; FXCM is only read when `fxcm` is on. Markets in `hold` get no price from any source.
 import { fxcmRates } from './fxcm-relay.mjs';
+import { BiquoteSource } from './biquote-feed.mjs';
 
 export const FXCM_SYMBOLS = {
   EURUSD: 'EURUSD', GBPUSD: 'GBPUSD', USDJPY: 'USDJPY', AUDUSD: 'AUDUSD',
@@ -27,6 +30,7 @@ export const INSTRUMENTS = {
   SPXUSD: [1, 'index'], NSXUSD: [1, 'index'], DJI: [0, 'index'], UK100: [1, 'index'], GER40: [1, 'index'], FRA40: [1, 'index'],
   JPN225: [0, 'index'], US2000: [1, 'index'],
   BTCUSD: [2, 'crypto'], ETHUSD: [2, 'crypto'], LTCUSD: [2, 'crypto'], ADAUSD: [4, 'crypto'],
+  SOLUSD: [2, 'crypto'], DOTUSD: [3, 'crypto'],
 };
 export const BAD_TICK_MAX_MOVE = { forex: 0.01, metal: 0.03, index: 0.03, crypto: 0.08, future: 0.03 };
 export const BAD_TICK_WINDOW_MS = 60_000;
@@ -38,6 +42,14 @@ export const PUMP_INTERVAL_MS = 250, ROW_HEARTBEAT_MS = 1000, PUSH_MIN_GAP_MS = 
 // A slow FXCM read used to hold every price (TradeLocker ones too) for up to 2.5 s. Now each round waits at most this long;
 // the read carries on and its answer is used by the next round.
 export const FX_WAIT_MS = 400;
+// FXCM stopped answering on 29 Dec 2026 07:50 UTC and only EURUSD, the one instrument TradeLocker was serving, kept a price.
+// Once FXCM has given nothing for this long, TradeLocker's whole request budget goes to the busiest instruments, as many as it can
+// refresh about every 5 seconds (two at the lowest rate). The lowest rate of the last few minutes decides, so a market does not
+// come and go with every rate change. All others stay without a price, so orders on them stay refused.
+export const FX_DOWN_MS = 60_000, SOLO_COVER_S = 5, SOLO_RATE_MS = 5 * 60_000;
+export const SOLO_PRIORITY = ['XAUUSD', 'EURUSD', 'NSXUSD', 'GBPUSD', 'DJI', 'USDJPY', 'BTCUSD'];
+// With biquote as the main source, TradeLocker's budget goes first to what biquote has no price for, then to checking the busiest ones.
+export const BEHIND_BIQUOTE = ['US2000', 'XAUUSD', 'EURUSD', 'NSXUSD', 'GBPUSD', 'DJI', 'USDJPY', 'BTCUSD'];
 const LATE = Symbol('late');
 const TL_BASE = 'https://demo.tradelocker.com/backend-api';
 const FXCM_REVERSE = {};
@@ -132,12 +144,14 @@ export async function tlQuote(fetchImpl, sess, inst) {
 
 // The engine's TradeLockerFeed, kept running here instead of restarting every 11 seconds.
 export class TlFeed {
-  constructor({ sess, instruments, rate, maxRate, last429At, served, quote, now = () => Date.now() }) {
+  constructor({ sess, instruments, rate, maxRate, last429At, served, quote, now = () => Date.now(), soloPriority = SOLO_PRIORITY, alwaysSolo = false }) {
+    this.soloPriority = soloPriority; this.alwaysSolo = alwaysSolo;
     this.sess = sess; this.instruments = instruments; this.quote = quote; this.now = now;
     this.maxRate = maxRate || 8; this.rate = Math.min(this.maxRate, Math.max(TL_MIN_RATE, Number(rate) || TL_START_RATE));
     this.tokens = 0; this.lastRefill = now(); this.pausedUntil = 0; this.inFlight = 0; this.lastRampAt = now(); this.last429At = last429At || 0;
     this.quotes = new Map(); this.lastFetch = new Map(); this.pending = []; this.hot = new Set(); this.served = [];
     this.unauthorised = false;
+    this.lastFxAt = now(); this.solo = false; this.lowRates = [];
     this.resetStats();
     this.chooseServed(served ?? []);
   }
@@ -150,12 +164,20 @@ export class TlFeed {
       .filter((s) => mapped.has(s));
     this.served = order.slice(0, cap);
   }
+  soloServed() {
+    const now = this.now();
+    this.lowRates = this.lowRates.filter((r) => now - r.at < SOLO_RATE_MS && r.rate < this.rate);
+    this.lowRates.push({ at: now, rate: this.rate });
+    const cap = Math.max(1, Math.floor(this.lowRates[0].rate * SOLO_COVER_S));
+    const mapped = new Set(this.instruments.map((i) => i.symKey));
+    this.served = [...new Set([...this.soloPriority, ...TL_PRIORITY])].filter((s) => mapped.has(s)).slice(0, cap);
+  }
   pick() {
     const now = this.now();
     let best = null, bestScore = -1;
     for (const i of this.instruments) {
       if (!this.served.includes(i.symKey)) continue;
-      const score = (now - (this.lastFetch.get(i.symKey) ?? 0)) * (this.hot.has(i.symKey) ? 3 : 1);
+      const score = (now - (this.lastFetch.get(i.symKey) ?? 0)) * (!this.solo && this.hot.has(i.symKey) ? 3 : 1);
       if (score > bestScore) { bestScore = score; best = i; }
     }
     return best;
@@ -201,6 +223,11 @@ export class TlFeed {
     const now = this.now();
     this.tokens = Math.min(Math.max(1, this.rate), this.tokens + this.rate * (now - this.lastRefill) / 1000);
     this.lastRefill = now;
+    if (fxRows.length) this.lastFxAt = now;
+    const solo = this.alwaysSolo || now - this.lastFxAt >= FX_DOWN_MS;
+    if (solo) this.soloServed();
+    else if (this.solo) { this.lowRates = []; this.chooseServed([]); }
+    this.solo = solo;
     const fxMid = new Map(fxRows.map((r) => [r.symbol, Number(r.mid)]));
     for (const c of fxChanged) this.stats.fxChanges[c.symbol] = (this.stats.fxChanges[c.symbol] ?? 0) + 1;
     while (polling && !this.unauthorised && now >= this.pausedUntil && this.tokens >= 1 && this.inFlight < 3) {
@@ -225,7 +252,7 @@ export class TlFeed {
     return { rows, changed };
   }
   report() {
-    return { ...this.stats, mode: 'tradelocker', rate: this.rate, max_rate: this.maxRate, served: this.served, hot: [...this.hot],
+    return { ...this.stats, mode: 'tradelocker', solo: this.solo, rate: this.rate, max_rate: this.maxRate, served: this.served, hot: [...this.hot],
       last_429_at: this.last429At ? new Date(this.last429At).toISOString() : null, at: new Date(this.now()).toISOString(), by: 'hub' };
   }
 }
@@ -233,8 +260,11 @@ export class TlFeed {
 const toIngest = (q) => ({ s: q.symbol, b: q.bid, a: q.ask, m: q.mid, sp: q.spread, pt: q.providerTs, rt: q.receivedTs, d: INSTRUMENTS[q.symbol]?.[0], src: q.source });
 
 export class PriceFeed {
-  constructor({ rpc, engine, ingest, quotes, log = () => {}, fetchXml = fxcmRates, tlFetch = (u, o) => fetch(u, o), now = () => Date.now() }) {
-    Object.assign(this, { rpc, engine, ingest, quotes, log, fetchXml, tlFetch, now });
+  constructor({ rpc, engine, ingest, quotes, log = () => {}, fetchXml = fxcmRates, tlFetch = (u, o) => fetch(u, o), now = () => Date.now(),
+    fxcm = true, biquote = null, hold = [] }) {
+    Object.assign(this, { rpc, engine, ingest, quotes, log, fetchXml, tlFetch, now, fxcm });
+    this.hold = new Set(hold);
+    this.biquote = biquote === true ? new BiquoteSource({ now, log, classOf: (s) => INSTRUMENTS[s]?.[1] ?? 'forex', maxMove }) : biquote;
     this.mode = 'off'; this.priceFeed = null; this.stateOkAt = 0; this.tlGranted = false; this.tlGrantedAt = 0; this.tlState = null;
     this.rt = new Set(); this.hot = []; this.prev = new Map(); this.seeded = false; this.tl = null; this.tlStarting = false;
     this.tlSessionAt = 0; this.tlExpiresAt = 0; this.tlNextTry = 0; this.liveSince = 0;
@@ -243,7 +273,8 @@ export class PriceFeed {
   }
   live() { return this.mode === 'live' && this.now() - this.stateOkAt < 20_000; }
   summary() {
-    return { mode: this.mode, live: this.live(), tl: this.tl ? { rate: this.tl.rate, served: this.tl.served, granted: this.tlGranted } : null, ...this.counters };
+    return { mode: this.mode, live: this.live(), tl: this.tl ? { rate: this.tl.rate, served: this.tl.served, granted: this.tlGranted } : null,
+      biquote: this.biquote ? this.biquote.summary() : null, fxcm: this.fxcm, hold: [...this.hold], ...this.counters };
   }
   start() {
     if (this.running) return;
@@ -255,12 +286,13 @@ export class PriceFeed {
       const wait = PUMP_INTERVAL_MS - (this.now() - t0);
       this.timer = setTimeout(loop, wait > 0 ? wait : 0);
     };
+    this.biquote?.start();
     this.refreshState();
     this.stateTimer = setInterval(() => this.refreshState(), 5_000);
     this.reportTimer = setInterval(() => this.report(), 30_000);
     loop();
   }
-  stop() { this.running = false; clearTimeout(this.timer); clearInterval(this.stateTimer); clearInterval(this.reportTimer); }
+  stop() { this.running = false; clearTimeout(this.timer); clearInterval(this.stateTimer); clearInterval(this.reportTimer); this.biquote?.stop(); }
 
   async refreshState() {
     try {
@@ -295,7 +327,8 @@ export class PriceFeed {
       if (this.tl) { this.tl.sess = sess; this.tl.unauthorised = false; this.tl.instruments = s.instruments; this.tl.maxRate = s.maxRate || this.tl.maxRate; }
       else {
         this.tl = new TlFeed({ sess, instruments: s.instruments, rate: this.tlState?.rate, maxRate: s.maxRate, served: this.tlState?.served ?? [],
-          last429At: this.tlState?.last_429_at ? Date.parse(this.tlState.last_429_at) : 0, quote: (se, i) => tlQuote(this.tlFetch, se, i), now: this.now });
+          last429At: this.tlState?.last_429_at ? Date.parse(this.tlState.last_429_at) : 0, quote: (se, i) => tlQuote(this.tlFetch, se, i), now: this.now,
+          soloPriority: this.biquote ? BEHIND_BIQUOTE : SOLO_PRIORITY, alwaysSolo: !this.fxcm });
         this.tl.setHot(this.hot); this.tl.chooseServed(this.tlState?.served ?? []);
       }
     } catch (e) {
@@ -318,10 +351,12 @@ export class PriceFeed {
     this.counters.ticks++;
     this.ensureTl().catch(() => {});
     let xml = null;
-    const read = Promise.resolve().then(() => this.fetchXml()); read.catch(() => {});
-    let wait; const late = new Promise((r) => { wait = setTimeout(() => r(LATE), FX_WAIT_MS); });
-    try { xml = await Promise.race([read, late]); } catch { this.counters.fxMisses++; } finally { clearTimeout(wait); }
-    if (xml === LATE) { xml = null; this.counters.fxLate++; }
+    if (this.fxcm) {
+      const read = Promise.resolve().then(() => this.fetchXml()); read.catch(() => {});
+      let wait; const late = new Promise((r) => { wait = setTimeout(() => r(LATE), FX_WAIT_MS); });
+      try { xml = await Promise.race([read, late]); } catch { this.counters.fxMisses++; } finally { clearTimeout(wait); }
+      if (xml === LATE) { xml = null; this.counters.fxLate++; }
+    }
     const fx = xml ? parseFxcm(xml, this.prev, this.now()) : { rows: [], changed: [] };
     let out = fx;
     if (this.tl) out = this.tl.tick(fx.rows, fx.changed, this.tlMayPoll());
@@ -330,6 +365,8 @@ export class PriceFeed {
       const reserved = new Set(this.tlState.served);
       out = { rows: fx.rows.filter((r) => !reserved.has(r.symbol)), changed: fx.changed.filter((c) => !reserved.has(c.symbol)) };
     }
+    if (this.biquote) out = this.biquote.merge(out);
+    if (this.hold.size) out = { rows: out.rows.filter((r) => !this.hold.has(r.symbol)), changed: out.changed.filter((c) => !this.hold.has(c.symbol)) };
     const { rows, changed } = out;
     const now = this.now();
     const batch = changed.concat(heartbeatQuotes(rows.length ? rowsToWrite(rows, changed, this.hubBeatAt, now) : [], changed));

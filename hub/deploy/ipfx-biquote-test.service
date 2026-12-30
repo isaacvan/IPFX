@@ -1,0 +1,26 @@
+[Unit]
+Description=IPFX biquote test (listens to a free price source and records how good it is; changes nothing)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ipfxhub
+Group=ipfxhub
+WorkingDirectory=/opt/ipfx-biquote-test
+Environment=HUB_TICKS=/var/lib/ipfx-hub/ticks.json
+Environment=TEST_UNTIL=2027-01-04T22:00:00Z
+ExecStart=/usr/local/bin/node /opt/ipfx-biquote-test/biquote-test.mjs run
+Restart=on-failure
+RestartSec=10
+Nice=15
+MemoryMax=250M
+CPUQuota=25%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/ipfx-biquote-test /var/lib/ipfx-hub
+StateDirectory=ipfx-biquote-test
+
+[Install]
+WantedBy=multi-user.target

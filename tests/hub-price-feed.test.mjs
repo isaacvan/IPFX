@@ -126,3 +126,23 @@ test('hub loop: TradeLocker only with the lease; its instruments are left alone 
   g.state.tl_granted = false; g.step(13_000); await g.feed.refreshState();
   assert.equal(g.feed.tlMayPoll(), false, 'lease not renewed: polling stops');
 });
+
+test('FXCM down: gold and EURUSD keep fresh prices through rate limits, others stay without one, and FXCM takes back over', async () => {
+  let now = 1_000_000, calls = 0;
+  const instruments = Object.keys(F.INSTRUMENTS).map((symKey) => ({ symKey }));
+  const tl = new F.TlFeed({ sess: {}, instruments, rate: 0.7, maxRate: 8, served: ['EURUSD'], now: () => now,
+    // the demo server refuses about one request in thirty, as it did on 30 Dec
+    quote: async () => { if (++calls % 30 === 0) throw new Error('TRADELOCKER_HTTP_429'); return { bid: 100 + calls / 1e6, ask: 100.01 + calls / 1e6 }; } });
+  const fx = [{ symbol: 'XAUUSD', mid: 100 }, { symbol: 'GBPUSD', mid: 100 }];
+  const step = async (rows) => { now += 250; const r = tl.tick(rows, []); await Promise.resolve(); await Promise.resolve(); await new Promise((r2) => setImmediate(r2)); return r.rows.map((x) => x.symbol); };
+  for (let i = 0; i < 40; i++) await step(fx);
+  assert.equal(tl.solo, false); assert.deepEqual(tl.served, ['EURUSD']);
+  for (let i = 0; i < 4 * 75; i++) await step([]);              // FXCM silent past the minute, then time to fill in
+  assert.equal(tl.solo, true);
+  let ticks = 0, gold = 0, eur = 0; const seen = new Set();
+  for (let i = 0; i < 4 * 900; i++) { const s = await step([]); ticks++; gold += s.includes('XAUUSD'); eur += s.includes('EURUSD'); s.forEach((x) => seen.add(x)); }
+  assert.ok(gold / ticks > 0.99 && eur / ticks > 0.99, `gold ${gold / ticks} eur ${eur / ticks}`);
+  assert.ok(!seen.has('FRA40') && seen.size <= 5, [...seen].join());
+  const back = await step(fx);
+  assert.equal(tl.solo, false); assert.ok(back.includes('GBPUSD'));
+});

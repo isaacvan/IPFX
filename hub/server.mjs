@@ -470,7 +470,9 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save();
 
 // Price feed on the hub (11 Dec 2026): the loop in price-feed.mjs supplies prices while price_feed_state.hub_feed_mode is 'live';
 // while it does, pg_cron leaves the engine's pump alone. Off, or stalled for 6 seconds, and the engine's pump is back (below).
-const priceFeed = new PriceFeed({ rpc, engine, ingest, quotes, log });
+// Main source biquote.io since 30 Dec 2026. HUB_BIQUOTE=off or HUB_FXCM=on change that; HUB_PRICE_HOLD lists markets to keep paused.
+const priceFeed = new PriceFeed({ rpc, engine, ingest, quotes, log, biquote: env.HUB_BIQUOTE !== 'off', fxcm: env.HUB_FXCM === 'on',
+  hold: String(env.HUB_PRICE_HOLD || '').split(',').map((s) => s.trim()).filter(Boolean) });
 if (env.HUB_PRICE_FEED !== 'off') priceFeed.start();
 
 // Price feed keeper (Big Build step 2): pg_cron starts the engine's price pump every 10s. If no price has arrived for 4s (the database
