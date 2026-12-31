@@ -81,12 +81,20 @@ export const BIQUOTE_OFFSET = { SPXUSD: -7.3, DJI: -39, JPN225: 74 };
 // If the second source has a fresh price for the same market and the two stay further apart than this, the market is paused.
 export const DISAGREE_MAX = { forex: 0.0015, metal: 0.004, index: 0.005, crypto: 0.008 };
 export const DISAGREE_MS = 15_000;
+// Quiet markets (31 Dec 2026). biquote only sends a price when it changes, and the engine refuses orders on a price older than 60 seconds.
+// Once a market has been silent for QUIET_MS it is checked against the second source. A match makes biquote's price current again; if the
+// second source has moved on (seen twice), its newer price is used, shifted to biquote's level. A closed market looks the same on both
+// sides, so nothing counts unless the second source has itself been seen moving within LIVE_MS.
+export const QUIET_MS = 20_000, LIVE_MS = 90_000;
+export const MATCH_MAX = { forex: 0.0001, metal: 0.0003, index: 0.0003, crypto: 0.0008 };
+const FAST_MS = 4_000, FIRST_LOOKS_MS = 5_000, CHECK_MS = 20_000, FROZEN_MS = 90_000, LEVEL_MIN = 5, LEVEL_KEEP = 15, APART_KEEP_MS = 30_000;
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
 
 export class BiquoteSource {
   constructor({ classOf, maxMove, badTickMs = 60_000, offsets = BIQUOTE_OFFSET, now = () => Date.now(), log = () => {}, feed = null, ...opts }) {
     Object.assign(this, { classOf, maxMove, badTickMs, offsets, now, log });
     this.quotes = new Map(); this.pending = new Map(); this.apart = new Map(); this.paused = new Set();
+    this.levels = new Map(); this.moved = new Map(); this.confirmed = new Set(); this.shown = new Map();
     this.stats = { ticks: 0, badTicks: 0, drops: 0, lastDrop: null };
     this.feed = feed ?? new BiquoteFeed({ ...opts, now, onQuote: (q) => this.onQuote(q), onState: (s) => {
       if (!s.up) { this.stats.drops++; this.stats.lastDrop = `${new Date(now()).toISOString()} ${s.reason}`; }
@@ -111,8 +119,56 @@ export class BiquoteSource {
     for (const q of this.quotes.values()) { const g = this.classOf(q.symbol) === 'crypto' ? 'crypto' : 'other'; if (out[g] === null || q.providerTs > out[g]) out[g] = q.providerTs; }
     return out;
   }
+  // How far the second source normally sits from biquote (a share of the price), or null until it has been seen often enough.
+  level(s) {
+    const l = this.levels.get(s)?.list;
+    return l && l.length >= LEVEL_MIN ? [...l].sort((a, b) => a - b)[l.length >> 1] : null;
+  }
+  // What the second source should look at now: { symbol: { every, tier } }, the lowest tier first.
+  plan(tl) {
+    const now = this.now(), out = new Map(), fast = { every: FAST_MS, tier: 0 };
+    if (!this.feed.alive()) { tl.soloServed(); for (const s of tl.served) out.set(s, fast); return out; }
+    const missing = [];
+    for (const { symKey: s } of tl.instruments) {
+      const q = this.quotes.get(s), t = tl.quotes.get(s);
+      if (!q) { missing.push(s); continue; }
+      const age = now - q.providerTs, level = this.levels.get(s);
+      if (this.apart.has(s) || this.moved.has(s)) out.set(s, fast);
+      else if (age >= QUIET_MS) {
+        const live = t?.movedAt && now - t.movedAt <= LIVE_MS;
+        out.set(s, { every: live ? CHECK_MS : (t?.still ?? 0) >= 3 ? FROZEN_MS : FIRST_LOOKS_MS, tier: 1 });
+      } else if (age < 4_000 && now - (level?.at ?? 0) >= ((level?.list.length ?? 0) < LEVEL_MIN ? 20_000 : 120_000)) out.set(s, { every: FAST_MS, tier: 2 });
+    }
+    for (const s of tl.order(missing)) out.set(s, fast);
+    return out;
+  }
+  // The quiet-market check for one symbol: the biquote price as it is, the same price confirmed, or the second source's newer one.
+  #check(s, q, t, now) {
+    const plain = { ...q, seenAt: q.providerTs };
+    this.confirmed.delete(s);
+    if (!t) { this.moved.delete(s); return plain; }
+    const diff = (t.bid + t.ask) / 2 / q.mid - 1, cls = this.classOf(s);
+    if (Math.abs(t.fetchedAt - q.providerTs) < 5_000 && Math.abs(diff) < (DISAGREE_MAX[cls] ?? 0.0015)) {
+      const l = this.levels.get(s) ?? { list: [], at: 0 };
+      if (l.at !== t.fetchedAt) { l.list.push(diff); l.at = t.fetchedAt; if (l.list.length > LEVEL_KEEP) l.list.shift(); this.levels.set(s, l); }
+    }
+    if (t.fetchedAt <= q.providerTs || now - q.providerTs < QUIET_MS) { this.moved.delete(s); return plain; }
+    const level = this.level(s), live = t.movedAt !== null && t.movedAt !== undefined && now - t.movedAt <= LIVE_MS;
+    if (Math.abs(diff - (level ?? 0)) <= (MATCH_MAX[cls] ?? 0.0001)) {
+      this.moved.delete(s);
+      if (!live) return plain;
+      this.confirmed.add(s);
+      return { ...q, seenAt: t.fetchedAt };
+    }
+    const m = this.moved.get(s) ?? { looks: 0, at: 0 };
+    if (level === null || (!live && m.looks < 2)) { this.moved.delete(s); return plain; }
+    if (m.at !== t.fetchedAt) { m.looks++; m.at = t.fetchedAt; this.moved.set(s, m); }
+    if (m.looks < 2) return plain;
+    const bid = round6(t.bid / (1 + level)), ask = round6(t.ask / (1 + level));
+    return { symbol: s, bid, ask, mid: round6((bid + ask) / 2), spread: round6(ask - bid), providerTs: t.changedAt, seenAt: t.changedAt, feedTs: t.fetchedAt, receivedTs: t.fetchedAt, source: 'tradelocker' };
+  }
   // Rows and changes for the feed loop. Biquote's price is used wherever it has one; `base` (the second source) covers the rest.
-  merge(base) {
+  merge(base, tlQuotes = null) {
     const now = this.now(), pending = this.pending; this.pending = new Map();
     if (!this.feed.alive()) return base;                                          // line down: the second source carries on alone
     const newest = this.#newest(), second = new Map(base.rows.map((r) => [r.symbol, r])), rows = [], changed = [], mine = new Set();
@@ -120,14 +176,17 @@ export class BiquoteSource {
     for (const [s, q] of this.quotes) {
       mine.add(s);
       const other = second.get(s), cls = this.classOf(s);
-      if (other && Math.abs(q.mid - other.mid) / other.mid > (DISAGREE_MAX[cls] ?? 0.0015)) {
-        if (!this.apart.has(s)) this.apart.set(s, now);
-        if (now - this.apart.get(s) >= DISAGREE_MS) { this.paused.add(s); continue; }
-      } else this.apart.delete(s);
-      const feedTs = newest[cls === 'crypto' ? 'crypto' : 'other'];
-      rows.push({ symbol: s, mid: q.mid, bid: q.bid, ask: q.ask, spread: q.spread, provider_ts: new Date(q.providerTs).toISOString(),
-        feed_ts: new Date(feedTs).toISOString(), received_at: new Date(now).toISOString(), source: 'biquote' });
-      if (pending.has(s)) changed.push({ ...q, feedTs });
+      if (other) {
+        if (Math.abs(q.mid - other.mid) / other.mid <= (DISAGREE_MAX[cls] ?? 0.0015)) this.apart.delete(s);
+        else this.apart.set(s, { since: this.apart.get(s)?.since ?? now, seen: now });
+      } else if (now - (this.apart.get(s)?.seen ?? now) > APART_KEEP_MS) this.apart.delete(s);   // the second source went away
+      if (this.apart.has(s) && now - this.apart.get(s).since >= DISAGREE_MS) { this.paused.add(s); continue; }
+      const p = this.#check(s, q, tlQuotes?.get(s), now), feedTs = p.feedTs ?? newest[cls === 'crypto' ? 'crypto' : 'other'];
+      rows.push({ symbol: s, mid: p.mid, bid: p.bid, ask: p.ask, spread: p.spread, provider_ts: new Date(p.seenAt).toISOString(),
+        feed_ts: new Date(feedTs).toISOString(), received_at: new Date(now).toISOString(), source: p.source });
+      const was = this.shown.get(s), key = p.bid + '/' + p.ask;
+      if (pending.has(s) || (was !== undefined && was !== key)) { const { seenAt, ...c } = p; changed.push({ ...c, providerTs: seenAt, feedTs }); }
+      this.shown.set(s, key);
     }
     for (const r of base.rows) if (!mine.has(r.symbol)) rows.push(r);
     for (const c of base.changed) if (!mine.has(c.symbol)) changed.push(c);
@@ -135,6 +194,7 @@ export class BiquoteSource {
   }
   summary() {
     const n = this.#newest(), age = (t) => t === null ? null : this.now() - t;
-    return { alive: this.feed.alive(), markets: this.quotes.size, ageMs: age(n.other), cryptoAgeMs: age(n.crypto), paused: [...this.paused], ...this.stats };
+    return { alive: this.feed.alive(), markets: this.quotes.size, ageMs: age(n.other), cryptoAgeMs: age(n.crypto), paused: [...this.paused],
+      confirmed: [...this.confirmed], moved: [...this.moved].filter(([, m]) => m.looks >= 2).map(([s]) => s), levels: [...this.levels.values()].filter((l) => l.list.length >= LEVEL_MIN).length, ...this.stats };
   }
 }

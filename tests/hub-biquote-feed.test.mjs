@@ -121,3 +121,58 @@ test('the second source always serves US2000, which biquote has no price for, ev
   }
   assert.deepEqual(tl.served.slice(0, 2), ['US2000', 'XAUUSD']); assert.equal(fresh, n);
 });
+
+// ---------- quiet markets ----------
+import { QUIET_MS } from '../hub/biquote-feed.mjs';
+// Runs the real loop pieces on a fake clock: `bqAt(t, s)` gives a new biquote mid or null, `tlAt(t, s)` the second source's mid.
+async function world({ symbols, seconds, bqAt, tlAt, rate = 0.5, up = () => true, each }) {
+  const c = { t: T1 }, s = src(c); let asks = 0;
+  const tl = new TlFeed({ sess: {}, instruments: symbols.map((symKey) => ({ symKey })), rate, maxRate: rate, served: [], now: () => c.t, soloPriority: BEHIND_BIQUOTE, alwaysSolo: true,
+    plan: (x) => s.plan(x), quote: async (_, i) => { asks++; const m = tlAt((c.t - T1) / 1000, i.symKey); return { bid: m - 0.00005 * m / 1.06, ask: m + 0.00005 * m / 1.06 }; } });
+  for (let k = 0; k < seconds * 4; k++) {
+    c.t += 250; const sec = (c.t - T1) / 1000; s.feed.up = up(sec);
+    if (s.feed.up && k % 4 === 0) for (const y of symbols) { const m = bqAt(sec, y); if (m) s.onQuote({ symbol: y, bid: m - 0.00004 * m / 1.06, ask: m + 0.00004 * m / 1.06, mid: m, sourceTs: c.t, receivedAt: c.t }); }
+    const out = s.merge(tl.tick([], []), tl.quotes); await new Promise((r) => setImmediate(r));
+    each?.(sec, Object.fromEntries(out.rows.map((r) => [r.symbol, r])), out.changed, c.t, s, tl);
+  }
+  return { s, tl, asks };
+}
+const wig = (t, n = 0) => 1 + 0.00002 * Math.sin(t / 3 + n);            // the second source always moves a little when open
+const ageOf = (r, now) => (now - Date.parse(r.provider_ts)) / 1000;
+
+test('quiet pairs stay current: all 12 forex pairs silent, lowest request rate, US2000 still served', async () => {
+  const fx = Object.keys(INSTRUMENTS).filter((x) => cls(x) === 'forex'), syms = [...fx, 'US2000']; let worst = 0, us = 0, n = 0;
+  const r = await world({ symbols: syms, seconds: 900, bqAt: (t, y) => y === 'US2000' ? null : t < 300 || y === 'EURUSD' && t % 3 < 1 ? 1.06 * wig(t) : null, tlAt: (t, y) => 1.0601 * wig(t, y.length),
+    each: (t, rows, _c, now) => { if (t < 420) return; n++; if (rows.US2000 && now - Date.parse(rows.US2000.feed_ts) <= 8000) us++; for (const y of fx) { assert.equal(rows[y].source, 'biquote'); worst = Math.max(worst, ageOf(rows[y], now)); } } });
+  assert.ok(worst < 60, 'oldest price ' + worst); assert.equal(us, n); assert.ok(r.asks <= 900 * 0.5 + 2, 'requests ' + r.asks);
+});
+test('a closed market is never made current, though both sources show the same frozen price', async () => {
+  let checked = 0, confirmedWhileOpen = 0;
+  await world({ symbols: ['GER40', 'EURUSD'], seconds: 700, rate: 1, bqAt: (t, y) => y === 'EURUSD' || t < 200 ? (y === 'GER40' ? 26575 : 1.06) * wig(t) : null, tlAt: (t, y) => (y === 'GER40' ? 26575 : 1.06) * wig(y === 'GER40' ? Math.min(t, 300) : t),
+    each: (t, rows, _c, now) => {                                                 // biquote silent from 200 s, the market itself closes at 300 s
+      if (t > 260 && t < 300 && ageOf(rows.GER40, now) < 60) confirmedWhileOpen++;
+      if (t > 300 + 90 + 60) { checked++; assert.ok(ageOf(rows.GER40, now) > 60, 'still current at ' + t); }
+    } });
+  assert.ok(checked > 900 && confirmedWhileOpen > 150, `${checked} ${confirmedWhileOpen}`);
+});
+test('when the second source moves on, its price is used at biquote\'s level after two looks, until biquote speaks again', async () => {
+  const seen = []; let last;
+  await world({ symbols: ['NZDUSD', 'EURUSD'], seconds: 420, rate: 1, bqAt: (t, y) => y === 'EURUSD' ? 1.06 * wig(t) : t < 300 || t > 400 ? (t > 400 ? 0.5355 : 0.535) * wig(t) : null,
+    tlAt: (t, y) => y === 'EURUSD' ? 1.06 * wig(t) : (t > 330 ? 0.5355 : 0.535) * 1.0004 * wig(t),                                   // sits 0.04% above biquote
+    each: (t, rows, changed) => { const r = rows.NZDUSD; if (t > 300 && r.source !== last) seen.push([Math.round(t), last = r.source, r.mid]); if (r.source === 'tradelocker' && changed.some((c) => c.symbol === 'NZDUSD')) seen.moved = true; } });
+  assert.deepEqual(seen.map((x) => x[1]), ['biquote', 'tradelocker', 'biquote']); assert.ok(seen.moved);
+  assert.ok(seen[1][0] >= 330 && seen[1][0] <= 375, 'took over at ' + seen[1][0]); assert.ok(Math.abs(seen[1][2] / 0.5355 - 1) < 0.0001, 'level ' + seen[1][2]);
+});
+test('one odd price from the second source changes nothing, and without a known level it can only confirm', async () => {
+  let odd = 0, src2 = 0;
+  await world({ symbols: ['NZDUSD', 'EURUSD'], seconds: 500, rate: 1, bqAt: (t, y) => y === 'EURUSD' || t < 300 ? 0.535 * wig(t) : null, tlAt: (t, y) => y === 'NZDUSD' && t > 330 && !odd++ ? 0.5354 : 0.535 * wig(t),
+    each: (t, rows) => { if (rows.NZDUSD.source !== 'biquote') src2++; } });
+  assert.ok(odd > 1); assert.equal(src2, 0);
+  await world({ symbols: ['NZDUSD', 'EURUSD'], seconds: 200, rate: 1, bqAt: (t, y) => y === 'EURUSD' || t < 1.5 ? 0.535 * wig(t) : null, tlAt: (t, y) => (y === 'NZDUSD' ? 0.5353 : 0.535) * wig(t), each: (t, rows) => { if (t > 1) assert.equal(rows.NZDUSD.source, 'biquote'); } });
+});
+test('biquote dropping hands over to the second source, and coming back takes over again', async () => {
+  const at = {};
+  await world({ symbols: ['XAUUSD', 'EURUSD', 'US2000'], seconds: 200, rate: 1, up: (t) => t < 100 || t > 160, bqAt: (t, y) => y === 'US2000' ? null : 1.06 * wig(t), tlAt: (t) => 1.06 * wig(t),
+    each: (t, rows) => { if ([90, 130, 190].includes(t)) at[t] = [rows.XAUUSD?.source, rows.US2000?.source]; } });
+  assert.deepEqual(at, { 90: ['biquote', 'tradelocker'], 130: ['tradelocker', 'tradelocker'], 190: ['biquote', 'tradelocker'] });
+});

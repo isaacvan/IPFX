@@ -144,8 +144,8 @@ export async function tlQuote(fetchImpl, sess, inst) {
 
 // The engine's TradeLockerFeed, kept running here instead of restarting every 11 seconds.
 export class TlFeed {
-  constructor({ sess, instruments, rate, maxRate, last429At, served, quote, now = () => Date.now(), soloPriority = SOLO_PRIORITY, alwaysSolo = false }) {
-    this.soloPriority = soloPriority; this.alwaysSolo = alwaysSolo;
+  constructor({ sess, instruments, rate, maxRate, last429At, served, quote, now = () => Date.now(), soloPriority = SOLO_PRIORITY, alwaysSolo = false, plan = null }) {
+    this.soloPriority = soloPriority; this.alwaysSolo = alwaysSolo; this.plan = plan; this.due = null;
     this.sess = sess; this.instruments = instruments; this.quote = quote; this.now = now;
     this.maxRate = maxRate || 8; this.rate = Math.min(this.maxRate, Math.max(TL_MIN_RATE, Number(rate) || TL_START_RATE));
     this.tokens = 0; this.lastRefill = now(); this.pausedUntil = 0; this.inFlight = 0; this.lastRampAt = now(); this.last429At = last429At || 0;
@@ -164,6 +164,7 @@ export class TlFeed {
       .filter((s) => mapped.has(s));
     this.served = order.slice(0, cap);
   }
+  order(list) { return [...new Set([...this.soloPriority, ...TL_PRIORITY])].filter((s) => list.includes(s)).slice(0, Math.max(1, Math.floor(this.rate * SOLO_COVER_S))); }
   soloServed() {
     const now = this.now();
     this.lowRates = this.lowRates.filter((r) => now - r.at < SOLO_RATE_MS && r.rate < this.rate);
@@ -175,6 +176,15 @@ export class TlFeed {
   pick() {
     const now = this.now();
     let best = null, bestScore = -1;
+    if (this.due) {                                                               // biquote's plan: only what is due, urgent ones first
+      for (const i of this.instruments) {
+        const d = this.due.get(i.symKey), age = now - (this.lastFetch.get(i.symKey) ?? 0);
+        if (!d || age < d.every) continue;
+        const score = (3 - d.tier) * 1e6 + Math.min(1e5, age / d.every) * (this.hot.has(i.symKey) ? 1.5 : 1);
+        if (score > bestScore) { bestScore = score; best = i; }
+      }
+      return best;
+    }
     for (const i of this.instruments) {
       if (!this.served.includes(i.symKey)) continue;
       const score = (now - (this.lastFetch.get(i.symKey) ?? 0)) * (!this.solo && this.hot.has(i.symKey) ? 3 : 1);
@@ -197,7 +207,9 @@ export class TlFeed {
       const ref = prev && now - prev.fetchedAt < BAD_TICK_WINDOW_MS ? (prev.bid + prev.ask) / 2 : (!prev && fxMid > 0 ? fxMid : null);
       if (ref && ref > 0 && Math.abs(mid - ref) / ref > maxMove(i.symKey)) return;
       const changed = !prev || prev.bid !== q.bid || prev.ask !== q.ask;
-      this.quotes.set(i.symKey, { bid: q.bid, ask: q.ask, changedAt: changed ? now : prev.changedAt, fetchedAt: now });
+      const near = prev && now - prev.fetchedAt <= 120_000;                        // seen moving = different from a recent look, not from an old one
+      this.quotes.set(i.symKey, { bid: q.bid, ask: q.ask, changedAt: changed ? now : prev.changedAt, fetchedAt: now,
+        movedAt: near ? (changed ? now : prev.movedAt) : null, still: near && !changed ? prev.still + 1 : 0 });
       if (changed) {
         this.stats.tlChanges[i.symKey] = (this.stats.tlChanges[i.symKey] ?? 0) + 1;
         this.pending.push({ symbol: i.symKey, mid: round6(mid), bid: round6(q.bid), ask: round6(q.ask), spread: round6(q.ask - q.bid), providerTs: now, feedTs: now, receivedTs: now, source: 'tradelocker' });
@@ -225,7 +237,8 @@ export class TlFeed {
     this.lastRefill = now;
     if (fxRows.length) this.lastFxAt = now;
     const solo = this.alwaysSolo || now - this.lastFxAt >= FX_DOWN_MS;
-    if (solo) this.soloServed();
+    if (this.plan) { this.due = this.plan(this); this.served = [...this.due].filter(([, d]) => d.tier === 0).map(([s]) => s); }
+    else if (solo) this.soloServed();
     else if (this.solo) { this.lowRates = []; this.chooseServed([]); }
     this.solo = solo;
     const fxMid = new Map(fxRows.map((r) => [r.symbol, Number(r.mid)]));
@@ -237,7 +250,7 @@ export class TlFeed {
       this.fetchOne(i, fxMid.get(i.symKey) ?? null).finally(() => { this.inFlight--; });
       this.lastFetch.set(i.symKey, now);
     }
-    const served = new Set(this.served.filter((s) => { const q = this.quotes.get(s); return q && now - q.fetchedAt < TL_FRESH_MS; }));
+    const served = new Set((this.plan ? [...this.quotes.keys()] : this.served).filter((s) => { const q = this.quotes.get(s); return q && now - q.fetchedAt < TL_FRESH_MS; }));
     const rows = fxRows.filter((r) => !served.has(r.symbol));
     for (const s of served) {
       const q = this.quotes.get(s);
@@ -328,7 +341,8 @@ export class PriceFeed {
       else {
         this.tl = new TlFeed({ sess, instruments: s.instruments, rate: this.tlState?.rate, maxRate: s.maxRate, served: this.tlState?.served ?? [],
           last429At: this.tlState?.last_429_at ? Date.parse(this.tlState.last_429_at) : 0, quote: (se, i) => tlQuote(this.tlFetch, se, i), now: this.now,
-          soloPriority: this.biquote ? BEHIND_BIQUOTE : SOLO_PRIORITY, alwaysSolo: !this.fxcm });
+          soloPriority: this.biquote ? BEHIND_BIQUOTE : SOLO_PRIORITY, alwaysSolo: !this.fxcm,
+          plan: this.biquote && !this.fxcm ? (tl) => this.biquote.plan(tl) : null });
         this.tl.setHot(this.hot); this.tl.chooseServed(this.tlState?.served ?? []);
       }
     } catch (e) {
@@ -365,7 +379,7 @@ export class PriceFeed {
       const reserved = new Set(this.tlState.served);
       out = { rows: fx.rows.filter((r) => !reserved.has(r.symbol)), changed: fx.changed.filter((c) => !reserved.has(c.symbol)) };
     }
-    if (this.biquote) out = this.biquote.merge(out);
+    if (this.biquote) out = this.biquote.merge(out, this.tl?.quotes);
     if (this.hold.size) out = { rows: out.rows.filter((r) => !this.hold.has(r.symbol)), changed: out.changed.filter((c) => !this.hold.has(c.symbol)) };
     const { rows, changed } = out;
     const now = this.now();
