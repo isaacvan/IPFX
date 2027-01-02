@@ -504,6 +504,27 @@ async function fetchQuote(symKey: string): Promise<Quote | null> {
 }
 function round6(n: number) { return Math.round(n * 1e6) / 1e6; }
 
+// The price on traders' screens at this moment, read from the hub when an order is filled (2 Jan 2027). The database copy the rest
+// of the engine reads is up to 0.3 s behind it. Any doubt (slow, missing, stale, an odd jump) and the database copy is used as before.
+const HUB_QUOTE_TIMEOUT_MS = 300;
+async function refreshFromHub(symKey: string): Promise<void> {
+  const url = Deno.env.get("HUB_INGEST_URL"), secret = Deno.env.get("HUB_SECRET");
+  if (!url || !secret) return;
+  try {
+    const r = await fetch(new URL("/quote?s=" + encodeURIComponent(symKey), url).toString(), { headers: { "x-hub-secret": secret }, signal: AbortSignal.timeout(HUB_QUOTE_TIMEOUT_MS) });
+    if (!r.ok) { await r.body?.cancel(); return; }
+    const j = await r.json();
+    const bid = Number(j?.b), ask = Number(j?.a), rt = Number(j?.rt), pt = Number(j?.pt);
+    if (j?.ok !== true || j.s !== symKey || !(bid > 0) || !(ask >= bid) || !Number.isFinite(rt) || !Number.isFinite(pt) || pt <= 0) return;
+    const q: Quote = { symbol: symKey, bid, ask, mid: round6((bid + ask) / 2), spread: round6(ask - bid), providerTs: pt, receivedTs: rt,
+      feedTs: Number.isFinite(Number(j.ft)) && Number(j.ft) > 0 ? Number(j.ft) : null, source: String(j.src ?? "") };
+    if (!["biquote", "tradelocker", "fxcm-basic"].includes(q.source) || quoteStale(q)) return;
+    const cur = quoteCache.get(symKey);
+    if (!cur || cur.receivedTs > q.receivedTs || Math.abs(q.mid - cur.mid) / cur.mid > (BAD_TICK_MAX_MOVE[INSTRUMENTS[symKey]?.cls ?? "forex"] ?? 0.03)) return;
+    cacheQuote(symKey, q);
+  } catch (_) { /* the database copy stands */ }
+}
+
 // ---------- low-latency quote path ----------
 // warmQuotes(): ONE query loads every fresh row of the shared quote cache into this isolate's Map,
 // so the rest of the request (enforce, marks, conversions, fills) never waits on a per-symbol read.
@@ -3116,7 +3137,7 @@ async function executeForAccount(db: Db, acct: Acct, symbol: string, takingAsk: 
   if (!v2Family(acct.rules_version)) return executeAtMarket(symbol,takingAsk,arrival,bps,failClosed,skipDelay);
   const started=Date.now(), decision=takingAsk?arrival.ask:arrival.bid;
   if (!skipDelay) await new Promise(resolve=>setTimeout(resolve,EXEC_DELAY_MIN_MS+Math.floor(Math.random()*(EXEC_DELAY_MAX_MS-EXEC_DELAY_MIN_MS+1))));
-  await warmQuotes(true);
+  await warmQuotes(true); await refreshFromHub(symbol);
   let later=await accountQuote(db,acct,symbol);
   if(!later || quoteStale(later)) { if(failClosed)return null; later=arrival; }
   const px=takingAsk?Math.max(decision,later.ask):Math.min(decision,later.bid);
@@ -3170,7 +3191,7 @@ async function executeAtMarket(
     const delay = EXEC_DELAY_MIN_MS + Math.floor(Math.random() * (EXEC_DELAY_MAX_MS - EXEC_DELAY_MIN_MS + 1));
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
-  await warmQuotes(true);
+  await warmQuotes(true); await refreshFromHub(symKey);
   let later = await fetchQuote(symKey);
   if (later === null || quoteStale(later)) {
     if (failClosed) return null;

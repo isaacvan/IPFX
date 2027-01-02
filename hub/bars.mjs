@@ -12,15 +12,30 @@ const DAY = 86400;
 const dayKey = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 const SYM = /^[A-Z0-9]{2,12}$/;
 
+// Forex, metals and indices are shut from Friday 17:00 to Sunday 17:00 New York time, and for the trading days of 25 December and
+// 1 January (the engine's spotMarketOpen). A price read then is the last one again, not trading, so it makes no candle.
+const NY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+const shutHours = new Map();
+export function marketShut(tMs) {
+  const hour = Math.floor(tMs / 3600_000), hit = shutHours.get(hour);
+  if (hit !== undefined) return hit;
+  const part = (ms) => Object.fromEntries(NY.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+  const n = part(hour * 3600_000), day = part(hour * 3600_000 + 7 * 3600_000), h = Number(n.hour);
+  const shut = n.weekday === 'Sat' || (n.weekday === 'Fri' && h >= 17) || (n.weekday === 'Sun' && h < 17) || ['12/25', '01/01'].includes(day.month + '/' + day.day);
+  if (shutHours.size > 5000) shutHours.clear();
+  shutHours.set(hour, shut);
+  return shut;
+}
+
 export class BarStore {
-  constructor({ dir = null, keepDays = KEEP_DAYS, log = () => {}, now = () => Date.now() } = {}) {
-    Object.assign(this, { dir, keepDays, log, now });
+  constructor({ dir = null, allDay = () => false, keepDays = KEEP_DAYS, log = () => {}, now = () => Date.now() } = {}) {
+    Object.assign(this, { dir, allDay, keepDays, log, now });
     this.data = new Map();      // symbol -> { t: [], o: [], h: [], l: [], c: [] } (t = minute start, epoch seconds, ascending)
     this.dirty = new Map();     // symbol -> Set(dayKey) to write
   }
   // one price move (ms, mid)
   add(symbol, tMs, mid) {
-    if (!SYM.test(symbol) || !Number.isFinite(tMs) || !(mid > 0)) return;
+    if (!SYM.test(symbol) || !Number.isFinite(tMs) || !(mid > 0) || (!this.allDay(symbol) && marketShut(tMs))) return;
     const t = Math.floor(tMs / 1000 / MIN) * MIN;
     let d = this.data.get(symbol);
     if (!d) { d = { t: [], o: [], h: [], l: [], c: [] }; this.data.set(symbol, d); }
@@ -97,15 +112,97 @@ export class BarStore {
         for (const f of files) {
           let rows; try { rows = JSON.parse(fs.readFileSync(join(this.dir, s, f), 'utf8')); } catch { continue; }
           for (const r of rows) {
-            if (!Array.isArray(r) || r.length !== 5 || !r.every(Number.isFinite) || (d.t.length && r[0] <= d.t[d.t.length - 1])) continue;
+            if (!Array.isArray(r) || r.length !== 5 || !r.every(Number.isFinite) || (d.t.length && r[0] <= d.t[d.t.length - 1]) || (!this.allDay(s) && marketShut(r[0] * 1000))) continue;
             d.t.push(r[0]); d.o.push(r[1]); d.h.push(r[2]); d.l.push(r[3]); d.c.push(r[4]); n++;
           }
         }
-        if (d.t.length) this.data.set(s, d);
+        if (d.t.length) this.data.set(s, dropGhosts(d, this.now() / 1000));
       }
     } catch { /* first start */ }
     return n;
   }
+}
+
+// A bar or three with nothing for an hour on either side is left over from hub restarts while a market was shut (the last price was
+// read again and counted as a new one). That is not trading, so it is not loaded. A market that has only just opened is kept.
+export function dropGhosts(d, nowS = Infinity, quietS = 3600) {
+  const keep = []; let from = 0;
+  for (let i = 1; i <= d.t.length; i++) {
+    if (i < d.t.length && d.t[i] - d.t[i - 1] < quietS) continue;
+    const last = i === d.t.length;
+    if (i - from > 3 || (last && nowS - d.t[i - 1] < quietS)) for (let k = from; k < i; k++) keep.push(k);
+    from = i;
+  }
+  if (keep.length === d.t.length) return d;
+  return Object.fromEntries(['t', 'o', 'h', 'l', 'c'].map((k) => [k, keep.map((i) => d[k][i])]));
+}
+
+// Bad prints in Yahoo's index futures (30 Oct 2026 19:00: an open 4.7% away that was gone by the close). An open over 1% from the
+// last close that the bar itself takes back, or a wick over 2% past both open and close, is cut off. Touching bars only.
+export function dropSpikes(bars, seconds) {
+  for (let i = 1; i < bars.length; i++) {
+    const b = bars[i], p = bars[i - 1].c;
+    if (b.t - bars[i - 1].t > seconds) continue;
+    if (Math.abs(b.o / p - 1) > 0.01 && Math.abs(b.c - p) < Math.abs(b.o - p) / 2) { const bad = b.o; b.o = p; if (b.h === bad) b.h = Math.max(p, b.c); if (b.l === bad) b.l = Math.min(p, b.c); }
+    const top = Math.max(b.o, b.c), low = Math.min(b.o, b.c);
+    if (b.h > top * 1.02) b.h = top;
+    if (b.l < low * 0.98) b.l = low;
+  }
+  return bars;
+}
+
+// Round-the-clock futures bars moved onto a cash index's level. Each cash session gives one distance (the median over its bars);
+// between sessions it changes evenly, or in one step at the futures' own jump when a contract roll is what moved it.
+export function onLevel(fut, cash, seconds, level = (b) => b.c) {
+  const at = new Map(fut.map((b, i) => [b.t, i])), runs = [];
+  for (const b of cash) {
+    const i = at.get(b.t); if (i === undefined) continue;
+    const r = runs[runs.length - 1], gap = level(b) - fut[i].c;
+    if (r && b.t - fut[r.to].t <= Math.max(2 * seconds, 7200)) { r.to = i; r.gaps.push(gap); } else runs.push({ from: i, to: i, gaps: [gap] });
+  }
+  if (!runs.length) return [];
+  for (const r of runs) r.gap = r.gaps.sort((x, y) => x - y)[r.gaps.length >> 1];
+  const move = (b, g) => ({ t: b.t, o: b.o + g, h: b.h + g, l: b.l + g, c: b.c + g, v: b.v || 0 }), out = [];
+  for (let i = 0; i < runs[0].from; i++) out.push(move(fut[i], runs[0].gap));
+  runs.forEach((r, n) => {
+    for (let i = r.from; i <= r.to; i++) out.push(move(fut[i], r.gap));
+    const next = runs[n + 1], end = next ? next.from : fut.length, change = next ? next.gap - r.gap : 0;
+    let roll = null;
+    if (next && Math.abs(change) > fut[r.to].c * 0.003) {
+      let size = Math.abs(change) * 0.5;
+      for (let i = r.to + 1; i <= end; i++) { const jump = fut[i].o - fut[i - 1].c; if (jump * change < 0 && Math.abs(jump) >= size) { size = Math.abs(jump); roll = i; } }
+    }
+    for (let i = r.to + 1; i < end; i++) out.push(move(fut[i], !next ? r.gap : roll !== null ? (i < roll ? r.gap : next.gap) : r.gap + change * (fut[i].t - fut[r.to].t) / (fut[end].t - fut[r.to].t)));
+  });
+  return out.filter((b) => b.h > b.l || b.v > 0);                                 // flat and untraded: the futures were shut
+}
+
+// Fill holes in `main` (bars of `seconds`, ascending) with `aux` bars of the same length, moved to main's price level. The distance is
+// measured on the nearest shared bars on each side of the hole and changes evenly across it, so the fill meets main at both ends.
+// A hole with no shared bars on either side stays empty. Flat bars without volume are a closed market and are never used.
+export function fillHoles(main, aux, seconds, { minHoleS = Math.max(1800, seconds * 2), shared = 6, reachS = 4 * 86400 } = {}) {
+  if (main.length < 2 || !aux.length) return main;
+  const auxAt = new Map(aux.map((b) => [b.t, b]));
+  const gapNear = (i, step, edge) => {
+    const d = [];
+    for (let k = i; k >= 0 && k < main.length && d.length < shared && Math.abs(main[k].t - edge) <= reachS; k += step) { const a = auxAt.get(main[k].t); if (a) d.push(main[k].c - a.c); }
+    return d.length ? d.sort((x, y) => x - y)[d.length >> 1] : null;
+  };
+  const out = []; let j = 0;
+  for (let i = 0; i < main.length; i++) {
+    out.push(main[i]);
+    const next = main[i + 1];
+    if (!next || next.t - main[i].t < minHoleS) continue;
+    while (j < aux.length && aux[j].t <= main[i].t) j++;
+    const inside = [];
+    for (; j < aux.length && aux[j].t < next.t; j++) if (!(aux[j].h === aux[j].l && !(aux[j].v > 0))) inside.push(aux[j]);
+    if (!inside.length) continue;
+    const left = gapNear(i, -1, main[i].t), right = gapNear(i + 1, 1, next.t);
+    if (left === null && right === null) continue;
+    const from = left ?? right, to = right ?? left, span = next.t - main[i].t;
+    for (const a of inside) { const g = from + (to - from) * (a.t - main[i].t) / span; out.push({ t: a.t, o: a.o + g, h: a.h + g, l: a.l + g, c: a.c + g, v: a.v || 0 }); }
+  }
+  return out;
 }
 
 // Line older history up with IPFX's own bars: the median gap between the two at the same bar times (closed bars only).

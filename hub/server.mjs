@@ -15,12 +15,12 @@ import { News } from './news.mjs';
 import { createFeedLog } from './feed-log.mjs';
 import { impact as videoImpact } from './video-impact.mjs';
 import { Visits } from './visits.mjs';
-import { PriceFeed } from './price-feed.mjs';
+import { PriceFeed, INSTRUMENTS } from './price-feed.mjs';
 import { FlipBook } from './flip-book.mjs';
 import { FlipShadow } from './flip-shadow.mjs';
 import { ContentQueue } from './content.mjs';
 import { WebPush } from './webpush.mjs';
-import { statSync, createReadStream } from 'node:fs';
+import { statSync, createReadStream, appendFile } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -70,7 +70,7 @@ const counters = { ingests: 0, quotesIn: 0, framesOut: 0, dropsSlow: 0, authOk: 
 const STATE_DIR = env.STATE_DIRECTORY || (process.platform === 'win32' ? join(tmpdir(), 'ipfx-hub-' + process.pid) : '/var/lib/ipfx-hub');
 const ticks = new TickStore({ path: join(STATE_DIR, 'ticks.json'), log });
 const restoredTicks = ticks.load();
-const bars = new BarStore({ dir: join(STATE_DIR, 'bars'), log });
+const bars = new BarStore({ dir: join(STATE_DIR, 'bars'), log, allDay: (s) => INSTRUMENTS[s]?.[1] === 'crypto' });
 const restoredBars = bars.load(), seededBars = bars.seedFromTicks(ticks);
 // Frequent engine feed notes are kept here, not in the database (feed-log.mjs).
 const feedLog = createFeedLog({ path: join(STATE_DIR, 'feed-notes.jsonl'), log });
@@ -106,9 +106,10 @@ function ingest(list) {
     if (!x || !SYMBOL_RE.test(x.s) || !Number.isFinite(x.b) || !Number.isFinite(x.a) || x.b <= 0 || x.a < x.b ||
         !Number.isFinite(x.rt) || (previous && x.rt < previous.rt)) { counters.rejectedQuotes++; continue; }
     lastIngestAt = now;
-    const q = { s: x.s, b: x.b, a: x.a, m: (x.b + x.a) / 2, sp: x.a - x.b, d: x.d, pt: x.pt, rt: x.rt, at: now };
+    const q = { s: x.s, b: x.b, a: x.a, m: (x.b + x.a) / 2, sp: x.a - x.b, d: x.d, pt: x.pt, rt: x.rt, at: now, ft: x.ft ?? null, src: x.src ?? null };
     quotes.set(q.s, q); counters.quotesIn++;
-    if (!previous || previous.m !== q.m) { ticks.add(q.s, q.rt, q.m); bars.add(q.s, q.rt, q.m); }   // heartbeats re-confirm a price; only moves are ticks
+    const oldNews = Number.isFinite(q.pt) && q.rt - q.pt > 600_000;            // a shut market's last price, read again after a restart
+    if ((!previous || previous.m !== q.m) && !oldNews) { ticks.add(q.s, q.rt, q.m); bars.add(q.s, q.rt, q.m); }   // heartbeats re-confirm a price; only moves are ticks
     const frag = JSON.stringify({ s: q.s, b: q.b, a: q.a, m: q.m, sp: q.sp, d: q.d, pt: q.pt, rt: q.rt });
     for (const ws of subsBySymbol.get(q.s) ?? []) {
       if (!perClient.has(ws)) perClient.set(ws, []);
@@ -208,6 +209,14 @@ const server = http.createServer(async (req, res) => {
       if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
       try { const xml = await fxcmRates(); res.writeHead(200, { 'Content-Type': 'application/xml', 'Cache-Control': 'no-store' }); return res.end(xml); }
       catch (e) { return send(res, 502, { ok: false, error: String(e.message || e).slice(0, 120) }); }
+    }
+    // The price on screens right now, for the engine at the moment it fills an order (the database copy is up to 0.3 s behind).
+    // Secret only: biquote's terms do not allow a public price API.
+    if (req.method === 'GET' && req.url.startsWith('/quote?')) {
+      if (!secretOk(req.headers['x-hub-secret'])) return send(res, 401, { ok: false });
+      const q = quotes.get(String(new URL(req.url, 'http://hub').searchParams.get('s') || ''));
+      if (!q || !priceFeed.live() || Date.now() - q.at > 1300 || !q.src) return send(res, 200, { ok: false });
+      return send(res, 200, { ok: true, s: q.s, b: q.b, a: q.a, pt: q.pt, rt: q.rt, ft: q.ft, src: q.src });
     }
     // Copier v2: one trade event (or {e:[...]}) from the engine. Answered at once; the work happens in memory.
     if (req.method === 'POST' && req.url === '/copy') {
@@ -464,7 +473,7 @@ setInterval(() => {
 }, 20_000).unref();
 
 // keep 6 hours of ticks; save them once a minute so a restart (deploy, reboot) keeps chart history
-setInterval(() => { ticks.prune(); ticks.save(); bars.save(); }, 60_000).unref();
+setInterval(() => { ticks.prune(); ticks.saveSoon(); bars.save(); }, 60_000).unref();
 setInterval(() => bars.prune(), 3600_000).unref();
 for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save(); bars.save(); visits.save(); process.exit(0); });
 
@@ -474,6 +483,12 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { ticks.save();
 const priceFeed = new PriceFeed({ rpc, engine, ingest, quotes, log, biquote: env.HUB_BIQUOTE !== 'off', fxcm: env.HUB_FXCM === 'on',
   hold: String(env.HUB_PRICE_HOLD || '').split(',').map((s) => s.trim()).filter(Boolean) });
 if (env.HUB_PRICE_FEED !== 'off') priceFeed.start();
+
+// How late the main price source is, every 5 minutes, with its slowest market (about 30 KB a day). 31 Dec 2026: 7-10 s at the US open.
+setInterval(() => {
+  const b = priceFeed.biquote, lag = b?.lag('other'), crypto = b?.lag('crypto');
+  if (lag || crypto) appendFile(join(STATE_DIR, 'feed-lag.jsonl'), JSON.stringify({ at: new Date().toISOString(), lag, crypto }) + '\n', () => {});
+}, 300_000).unref();
 
 // Price feed keeper (Big Build step 2): pg_cron starts the engine's price pump every 10s. If no price has arrived for 4s (the database
 // scheduler stalled), the hub starts the pump itself. While pg_cron works the hub never needs to, so runs are not doubled.

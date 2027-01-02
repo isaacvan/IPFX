@@ -270,7 +270,7 @@ export class TlFeed {
   }
 }
 
-const toIngest = (q) => ({ s: q.symbol, b: q.bid, a: q.ask, m: q.mid, sp: q.spread, pt: q.providerTs, rt: q.receivedTs, d: INSTRUMENTS[q.symbol]?.[0], src: q.source });
+const toIngest = (q) => ({ s: q.symbol, b: q.bid, a: q.ask, m: q.mid, sp: q.spread, pt: q.providerTs, rt: q.receivedTs, ft: q.feedTs ?? null, d: INSTRUMENTS[q.symbol]?.[0], src: q.source });
 
 export class PriceFeed {
   constructor({ rpc, engine, ingest, quotes, log = () => {}, fetchXml = fxcmRates, tlFetch = (u, o) => fetch(u, o), now = () => Date.now(),
@@ -278,11 +278,12 @@ export class PriceFeed {
     Object.assign(this, { rpc, engine, ingest, quotes, log, fetchXml, tlFetch, now, fxcm });
     this.hold = new Set(hold);
     this.biquote = biquote === true ? new BiquoteSource({ now, log, classOf: (s) => INSTRUMENTS[s]?.[1] ?? 'forex', maxMove }) : biquote;
+    if (this.biquote) this.biquote.onLive = (q) => this.fast(q);
     this.mode = 'off'; this.priceFeed = null; this.stateOkAt = 0; this.tlGranted = false; this.tlGrantedAt = 0; this.tlState = null;
     this.rt = new Set(); this.hot = []; this.prev = new Map(); this.seeded = false; this.tl = null; this.tlStarting = false;
     this.tlSessionAt = 0; this.tlExpiresAt = 0; this.tlNextTry = 0; this.liveSince = 0;
     this.rowWrittenAt = new Map(); this.hubBeatAt = new Map(); this.lastPushAt = new Map(); this.writeBusy = false; this.running = false;
-    this.counters = { ticks: 0, writes: 0, writeErrors: 0, rowsWritten: 0, fxMisses: 0, fxLate: 0, broadcasts: 0, sessions: 0, sessionErrors: 0, lastWriteMs: null, lastError: null };
+    this.counters = { ticks: 0, writes: 0, writeErrors: 0, rowsWritten: 0, fxMisses: 0, fxLate: 0, broadcasts: 0, fast: 0, sessions: 0, sessionErrors: 0, lastWriteMs: null, lastError: null };
   }
   live() { return this.mode === 'live' && this.now() - this.stateOkAt < 20_000; }
   summary() {
@@ -359,6 +360,19 @@ export class PriceFeed {
     this.seeded = true;
   }
 
+  // 2 Jan 2027: a biquote price goes to screens, charts and the risk watcher the moment it arrives, every one of them. Before, the
+  // 250 ms loop sent only the newest, so prices were up to a quarter second late and short spikes were missing from highs and lows.
+  // Saving to the database stays with the loop. Returns true when the price went out.
+  fast(q) {
+    if (!this.live() || this.hold.has(q.symbol)) return false;
+    const last = this.quotes.get(q.symbol)?.rt ?? 0;
+    if (last > q.receivedTs) q.receivedTs = Math.min(last, this.now() + 50);
+    if (last === q.receivedTs) q.receivedTs++;                                    // pages skip a second price with the same time
+    this.ingest([toIngest(q)]);
+    this.counters.fast++;
+    return true;
+  }
+
   async tick() {
     if (!this.live()) return;
     if (!this.seeded) this.seed();
@@ -383,7 +397,7 @@ export class PriceFeed {
     if (this.hold.size) out = { rows: out.rows.filter((r) => !this.hold.has(r.symbol)), changed: out.changed.filter((c) => !this.hold.has(c.symbol)) };
     const { rows, changed } = out;
     const now = this.now();
-    const batch = changed.concat(heartbeatQuotes(rows.length ? rowsToWrite(rows, changed, this.hubBeatAt, now) : [], changed));
+    const batch = changed.filter((q) => !q.sent).concat(heartbeatQuotes(rows.length ? rowsToWrite(rows, changed, this.hubBeatAt, now) : [], changed));
     if (batch.length) this.ingest(batch.map(toIngest));
     if (this.writeBusy) return;
     const toWrite = rows.length ? rowsToWrite(rows, changed, this.rowWrittenAt, now) : [];

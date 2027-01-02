@@ -102,7 +102,7 @@ test('low-latency quote path: pump, batch warm, realtime push, region pinning, a
   assert.doesNotMatch(m, /for insert/i, 'clients must not be able to publish prices');
   assert.match(engine, /body\.action === "pump"/);
   assert.match(engine, /xml\.matchAll\(/);
-  assert.match(engine, /await warmQuotes\(true\);\s*let later = await fetchQuote/);
+  assert.match(engine, /await warmQuotes\(true\); await refreshFromHub\(symKey\);\s*let later = await fetchQuote/);
   assert.match(engine, /authCache\.set\(cacheKey/);
   assert.match(engine, /claims\.exp \* 1000/);
   assert.match(engine, /"Server-Timing"/);

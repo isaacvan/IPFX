@@ -6,8 +6,9 @@
 //   - 1m .. 1W history from Yahoo (same codes, grouping, flat-bar repair and futures volume as chart-candles), cached in memory.
 // The page falls back to the chart-candles Edge Function whenever the hub cannot answer.
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { writeFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { overlapOffset } from './bars.mjs';
+import { overlapOffset, fillHoles, onLevel, dropSpikes, marketShut } from './bars.mjs';
 
 // Must match INSTRUMENTS in trading-engine/index.ts and CODES in chart-candles. [yahoo code, proxy?]
 export const CODES = {
@@ -24,6 +25,12 @@ export const CODES = {
   YM: ['YM=F', false], MYM: ['MYM=F', false], RTY: ['RTY=F', false], M2K: ['M2K=F', false],
   CL: ['CL=F', false], MCL: ['MCL=F', false], GC: ['GC=F', false], MGC: ['MGC=F', false],
   NG: ['NG=F', false], ZB: ['ZB=F', false], ZN: ['ZN=F', false],
+};
+// Yahoo's index levels only move in the exchange's cash hours, and open on stale prints. These futures trade almost round the clock,
+// as the live index prices do, so they draw the candles (2 Jan 2027), moved onto the cash index's level (bars.mjs onLevel).
+export const ROUND_CLOCK = {
+  SPXUSD: ['ES=F', 'CME S&P 500 (ES) futures'], NSXUSD: ['NQ=F', 'CME Nasdaq 100 (NQ) futures'], DJI: ['YM=F', 'CBOT Dow (YM) futures'],
+  US2000: ['RTY=F', 'CME Russell 2000 (RTY) futures'], JPN225: ['NIY=F', 'CME Nikkei 225 (NIY) futures'],
 };
 const ALIASES = { US500: 'SPXUSD', SPX500: 'SPXUSD', NAS100: 'NSXUSD', US30: 'DJI' };
 
@@ -138,6 +145,19 @@ export class TickStore {
       renameSync(this.path + '.tmp', this.path);
     } catch (e) { this.log('tick save failed', String(e)); }
   }
+  // The once-a-minute save: one instrument at a time with a breath in between, so live prices never wait for it.
+  async saveSoon() {
+    if (!this.path || this.saving) return;
+    this.saving = true;
+    try {
+      mkdirSync(dirname(this.path), { recursive: true });
+      const parts = [];
+      for (const [k, d] of this.data) { parts.push(JSON.stringify(k) + ':' + JSON.stringify([d.t, d.m])); await new Promise((r) => setImmediate(r)); }
+      await writeFile(this.path + '.soon', `{"v":1,"at":${Date.now()},"s":{${parts.join(',')}}}`);
+      await rename(this.path + '.soon', this.path);
+    } catch (e) { this.log('tick save failed', String(e)); }
+    finally { this.saving = false; }
+  }
   load(now = Date.now()) {
     if (!this.path) return 0;
     try {
@@ -159,14 +179,17 @@ export function createCandles({ store, bars: own = null, fetchImpl = fetch, log 
   // the trader's own half spread (to draw at the sell price) and never by the market's move since Yahoo's last bar.
   function joinIntraday(body) {
     if (!own) return body;
-    const yb = body.bars || [], ownBars = own.series(body.symbol, body.seconds, yb.length ? yb[0].t : 0);
+    // Yahoo also prints stray prices while our markets are shut (Christmas Day). Bars over an hour can start before the opening, so they stay.
+    const open = (b) => body.seconds > 3600 || own.allDay(body.symbol) || !marketShut(b.t * 1000);
+    const yb = (body.bars || []).filter(open), ownBars = own.series(body.symbol, body.seconds, yb.length ? yb[0].t : 0);
     if (!ownBars.length) return body;
     const start = ownBars[0].t;
     let off = overlapOffset(yb, ownBars);
     if (off == null) { const prev = [...yb].reverse().find((b) => b.t < start); off = prev ? ownBars[0].o - prev.c : 0; }
     const vol = new Map(yb.map((b) => [b.t, b.v || 0]));
     const older = yb.filter((b) => b.t < start).map((b) => ({ t: b.t, o: b.o + off, h: b.h + off, l: b.l + off, c: b.c + off, v: b.v || 0 }));
-    const mine = ownBars.map((b) => ({ ...b, v: vol.get(b.t) || 0 }));
+    // Our own bars have holes where prices stopped (29-30 Dec 2026: 39 hours); Yahoo's bars fill them at our level.
+    const mine = fillHoles(ownBars.map((b) => ({ ...b, v: vol.get(b.t) || 0 })), yb, body.seconds);
     const merged = older.concat(mine).slice(-2000);
     return { ...body, source: older.length ? 'ipfx+yahoo' : 'ipfx', basis: 'mid', own_from: start, closes_only: body.closes_only && mine.length < 50, bars: merged };
   }
@@ -187,6 +210,8 @@ export function createCandles({ store, bars: own = null, fetchImpl = fetch, log 
     catch (e) { log('candles join failed', r.body.symbol, String(e).slice(0, 80)); return r; }
   }
   const memo = new Map();                          // "SYMBOL|tf" -> { at, body }
+  const fetching = new Map();                      // "SYMBOL|tf" -> the download under way, shared by everyone who asks meanwhile
+  const SERVE_OLD_MS = 3600_000;
   async function yahoo(code, interval, range) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}?interval=${interval}&range=${range}&includePrePost=false`;
     const r = await fetchImpl(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; IPFXCharts/1.0)' }, signal: AbortSignal.timeout(8000) });
@@ -223,18 +248,33 @@ export function createCandles({ store, bars: own = null, fetchImpl = fetch, log 
     }
     const spec = TF[tf];
     if (hit && now() - hit.at < spec.cache * 1000) return finish({ status: 200, body: hit.body, cache: spec.cache });
+    // Yahoo takes 1-4 seconds. Recent bars are our own, so an older copy of Yahoo's part is shown at once and renewed behind it.
+    const renewal = fetching.get(key) ?? refresh(symbol, tf, spec, key).finally(() => fetching.delete(key));
+    fetching.set(key, renewal);
+    if (hit && now() - hit.at < SERVE_OLD_MS) { renewal.catch(() => {}); return finish({ status: 200, body: hit.body, cache: Math.min(10, spec.cache) }); }
+    return renewal;
+  }
+  async function refresh(symbol, tf, spec, key) {
+    const hit = memo.get(key);
     const [code, proxy] = CODES[symbol];
     try {
-      const raw = await yahoo(code, spec.interval, spec.range);
+      const vp = VOLUME_PROXY[symbol], night = spec.seconds < 86400 ? ROUND_CLOCK[symbol] : null;
+      const quiet = (c) => c ? yahoo(c, spec.interval, spec.range).catch(() => null) : null;
+      const [raw, futRaw, nightRaw] = await Promise.all([yahoo(code, spec.interval, spec.range), quiet(vp?.[0]), quiet(night?.[0])]);
       if (!raw || !raw.length) return hit ? finish({ status: 200, body: hit.body, cache: 10 }) : ownOnly(symbol, tf, spec, proxy) || { status: 502, body: { ok: false, error: 'No chart history for this instrument right now' }, cache: 0 };
       const step = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '60m': 3600 }[spec.interval];
       const flatShare = step ? repairFlatBars(raw, step) : 0;
-      const bars = spec.seconds < 86400 ? aggregate(raw, spec.seconds) : raw;
-      let volumeSource = null;
-      const vp = VOLUME_PROXY[symbol];
+      let bars = spec.seconds < 86400 ? aggregate(raw, spec.seconds) : raw;
+      let clock = false;
+      if (nightRaw?.length) {
+        // US hourly cash bars run from half past: their middle, not their close, is the price at the futures bar's close.
+        const offHour = raw.filter((b) => b.t % step).length > raw.length / 2;
+        const full = onLevel(dropSpikes(aggregate(nightRaw, step), step), raw.map((b) => ({ ...b, t: Math.floor(b.t / step) * step })), step, offHour ? (b) => (b.o + b.c) / 2 : undefined);
+        if (full.length > bars.length) { bars = aggregate(full, spec.seconds); clock = true; }
+      }
+      let volumeSource = clock ? night[1] : null;
       if (vp) {
         try {
-          const futRaw = await yahoo(vp[0], spec.interval, spec.range);
           if (futRaw && futRaw.length) {
             const fut = spec.seconds < 86400 ? aggregate(futRaw, spec.seconds) : futRaw;
             if (mergeVolume(bars, fut, spec.seconds) > 0) volumeSource = vp[1];

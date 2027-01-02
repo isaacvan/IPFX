@@ -109,6 +109,7 @@
     let proxy = false;
     let loadSeq = 0;
     let loadingHistory = false;
+    let pendingAt = 0;
     let pendingMid = null;   // newest quote that arrived while history was loading
     let series = null;
     let trades = [];
@@ -752,21 +753,52 @@
           loadingHistory = false;
           hooks.loading(false);
           // Align to the quote that arrived mid-load rather than wait for the next poll.
-          if (pendingMid !== null) { const m = pendingMid; pendingMid = null; onQuote(m, bid, ask); }
+          if (pendingMid !== null) { const m = pendingMid; pendingMid = null; onQuote(m, bid, ask, pendingAt); }
         }
       }
       schedule();
     }
 
-    // Engine quote -> align history once, then extend the current candle.
-    function onQuote(mid, qBid, qAsk) {
+    // 2 Jan 2027: prices stopped for a while (the phone slept, the tab was in the background, the line dropped). The candles drawn
+    // since are missing that stretch, so history is read again and put underneath, without moving the trader's view.
+    const QUIET_MS = 20000, REFILL_EVERY_MS = 15000;
+    let lastQuoteAt = 0, refilling = false, refilledAt = 0;
+    async function refill() {
+      if (refilling || loadingHistory || !symbol || Date.now() - refilledAt < REFILL_EVERY_MS) return;
+      refilling = true; refilledAt = Date.now();
+      const seq = loadSeq;
+      try {
+        const j = await fetchCandles(symbol, tf);
+        // Only IPFX's own mid-price history can be slipped under live candles without guessing its level.
+        if (seq !== loadSeq || j.basis !== "mid" || bid == null || ask == null || !j.bars.length) return;
+        const half = (ask - bid) / 2;
+        const fresh = j.bars.map((b) => ({ time: b.t, open: b.o - half, high: b.h - half, low: b.l - half, close: b.c - half, volume: b.v || 0 }));
+        const tail = fresh[fresh.length - 1], live = raw.filter((b) => b.time > tail.time), same = raw.find((b) => b.time === tail.time);
+        if (same) { tail.high = Math.max(tail.high, same.close); tail.low = Math.min(tail.low, same.close); tail.close = same.close; }
+        const head = raw.filter((b) => b.time < fresh[0].time);
+        raw = head.concat(fresh, live);
+        midBasis = true; aligned = true;
+        const ts = chart.timeScale(), view = ts.scrollPosition() < -2 ? ts.getVisibleRange() : null;   // looking at the past: stay there
+        pushAll();
+        if (view) ts.setVisibleRange(view);
+        applyMarkers(); schedule();
+      } catch (_) { /* the next quiet spell tries again */ }
+      finally { refilling = false; }
+    }
+
+    // Engine quote -> align history once, then extend the current candle. `at` (ms) is when our server priced it: candles close on
+    // the server's clock, so a computer whose clock is wrong still gets the same candles as everyone else.
+    function onQuote(mid, qBid, qAsk, at) {
+      const seenAt = Date.now();
+      if (lastQuoteAt && seenAt - lastQuoteAt > QUIET_MS) refill();
+      lastQuoteAt = seenAt;
       mid = Number(mid);
       if (!symbol || !isFinite(mid) || mid <= 0) return;
       const qb = Number(qBid), qa = Number(qAsk);
       if (isFinite(qb) && isFinite(qa) && qb > 0 && qa >= qb) { bid = qb; ask = qa; }
       // Candles are drawn at the bid (the SELL price), as TradingView and MetaTrader chart forex.
       if (bid != null) mid = bid;
-      if (loadingHistory) { pendingMid = mid; return; }
+      if (loadingHistory) { pendingMid = mid; pendingAt = at; return; }
       if (!aligned && raw.length && midBasis && bid != null && ask != null) {
         // History is IPFX's own mid prices (hub/bars.mjs): move it only by this account's half spread, so old candles sit at
         // the same sell price new candles and fills use. Never by the market's move since the last history bar.
@@ -785,7 +817,7 @@
         pushAll();
       }
       if (!midBasis || !raw.length) aligned = true;
-      const now = Math.floor(Date.now() / 1000);
+      const now = Math.floor((Number(at) > 1e12 ? Number(at) : Date.now()) / 1000);
       const intraday = seconds < 86400;
       const bucket = intraday ? Math.floor(now / seconds) * seconds : null;
       const last = raw[raw.length - 1];
@@ -1118,6 +1150,7 @@
     return {
       load,
       onQuote,
+      refill,
       setTrades,
       setPreview,
       // For page-level features built on top (indicators, drawing tools).

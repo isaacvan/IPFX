@@ -96,6 +96,7 @@ export class BiquoteSource {
     this.quotes = new Map(); this.pending = new Map(); this.apart = new Map(); this.paused = new Set();
     this.levels = new Map(); this.moved = new Map(); this.confirmed = new Set(); this.shown = new Map();
     this.stats = { ticks: 0, badTicks: 0, drops: 0, lastDrop: null };
+    this.onLive = null; this.lags = { crypto: [], other: [] };
     this.feed = feed ?? new BiquoteFeed({ ...opts, now, onQuote: (q) => this.onQuote(q), onState: (s) => {
       if (!s.up) { this.stats.drops++; this.stats.lastDrop = `${new Date(now()).toISOString()} ${s.reason}`; }
       log(s.up ? 'biquote connected' : 'biquote dropped: ' + s.reason);
@@ -110,8 +111,12 @@ export class BiquoteSource {
     if (prev && x.receivedAt - prev.receivedTs < this.badTickMs && Math.abs(mid - prev.mid) / prev.mid > this.maxMove(x.symbol)) { this.stats.badTicks++; return; }
     this.stats.ticks++;
     const q = { symbol: x.symbol, mid, bid, ask, spread: round6(ask - bid), providerTs, receivedTs: x.receivedAt, source: 'biquote' };
-    if (!prev || prev.bid !== bid || prev.ask !== ask) this.pending.set(x.symbol, q);
+    const fresh = !prev || prev.bid !== bid || prev.ask !== ask;
     this.quotes.set(x.symbol, q);
+    const age = x.receivedAt - x.sourceTs, lags = this.lags[this.classOf(x.symbol) === 'crypto' ? 'crypto' : 'other'];
+    if (age < 60_000) { lags.push([x.receivedAt, age, x.symbol]); if (lags.length > 6000) lags.splice(0, 3000); }
+    // Straight to screens, unless the market is paused or the line has only just handed over an old price.
+    if (fresh) { if (!this.paused.has(x.symbol) && !this.apart.has(x.symbol) && age < QUIET_MS && this.onLive?.(q)) q.sent = true; this.pending.set(x.symbol, q); }
   }
   // The newest source time in the group: crypto trades all day, so it must not vouch for forex, metals and indices.
   #newest() {
@@ -192,9 +197,19 @@ export class BiquoteSource {
     for (const c of base.changed) if (!mine.has(c.symbol)) changed.push(c);
     return { rows, changed };
   }
+  // How old biquote's prices are on arrival, last 5 minutes. Its times are whole seconds, so about 0.5 s of this is rounding.
+  lag(group) {
+    const at = (l, p) => l[Math.floor(l.length * p)], recent = this.lags[group].filter(([t]) => this.now() - t < 300_000), by = new Map();
+    if (!recent.length) return null;
+    for (const [, ms, s] of recent) { if (!by.has(s)) by.set(s, []); by.get(s).push(ms); }
+    let slowest = null;
+    for (const [s, l] of by) { l.sort((x, y) => x - y); if (l.length >= 10 && (!slowest || at(l, 0.5) > slowest[1])) slowest = [s, at(l, 0.5)]; }
+    const all = recent.map(([, ms]) => ms).sort((x, y) => x - y);
+    return { n: all.length, p50: at(all, 0.5), p95: at(all, 0.95), slowest };
+  }
   summary() {
     const n = this.#newest(), age = (t) => t === null ? null : this.now() - t;
-    return { alive: this.feed.alive(), markets: this.quotes.size, ageMs: age(n.other), cryptoAgeMs: age(n.crypto), paused: [...this.paused],
+    return { alive: this.feed.alive(), markets: this.quotes.size, lag: this.lag('other'), cryptoLag: this.lag('crypto'), ageMs: age(n.other), cryptoAgeMs: age(n.crypto), paused: [...this.paused],
       confirmed: [...this.confirmed], moved: [...this.moved].filter(([, m]) => m.looks >= 2).map(([s]) => s), levels: [...this.levels.values()].filter((l) => l.list.length >= LEVEL_MIN).length, ...this.stats };
   }
 }

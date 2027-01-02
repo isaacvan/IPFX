@@ -176,3 +176,30 @@ test('biquote dropping hands over to the second source, and coming back takes ov
     each: (t, rows) => { if ([90, 130, 190].includes(t)) at[t] = [rows.XAUUSD?.source, rows.US2000?.source]; } });
   assert.deepEqual(at, { 90: ['biquote', 'tradelocker'], 130: ['tradelocker', 'tradelocker'], 190: ['biquote', 'tradelocker'] });
 });
+
+// ---------- 2 Jan 2027: prices go out as they arrive ----------
+const live = async (c, s, extra = {}) => {
+  const shown = [], saved = [], quotes = new Map();
+  const f = new PriceFeed({ now: () => c.t, biquote: s, fxcm: false, quotes, engine: async () => ({}), ingest: (l) => { for (const q of l) { shown.push(q); quotes.set(q.s, q); } },
+    rpc: async (n, a) => { if (n === 'hub_feed_state') return { mode: 'live', price_feed: 'fxcm', rt: [], hot: [] }; if (n === 'hub_put_quotes') { saved.push(...a.p_rows); return 'ok'; } }, ...extra });
+  await f.refreshState(); return { f, shown, saved, quotes };
+};
+test('every biquote price reaches screens at once, in order, and only once; the database still gets the newest', async () => {
+  const c = { t: T1 }, s = src(c), { f, shown, saved } = await live(c, s);
+  for (const b of [3600, 3604, 3601]) s.onQuote({ symbol: 'XAUUSD', bid: b, ask: b + 0.1, sourceTs: T1, receivedAt: T1 });   // three in one millisecond
+  assert.deepEqual(shown.map((q) => q.b), [3600, 3604, 3601], 'the spike to 3604 is not lost');
+  assert.ok(shown[0].rt < shown[1].rt && shown[1].rt < shown[2].rt, 'pages skip a price with a repeated time');
+  c.t += 250; await f.tick();
+  assert.equal(shown.length, 3, 'the loop does not send it again'); assert.deepEqual(saved.map((r) => r.bid), [3601]);
+});
+test('held, paused and switched-off markets send nothing early', async () => {
+  const c = { t: T1 }, s = src(c), { shown, f } = await live(c, s, { hold: ['XAUUSD'] });
+  s.onQuote(bq('XAUUSD', 3600, 3600.1, T1)); assert.equal(shown.length, 0);
+  s.apart.set('EURUSD', { since: T1, seen: T1 }); s.onQuote(bq('EURUSD', 1.06, 1.0601, T1)); assert.equal(shown.length, 0);
+  f.mode = 'off'; s.onQuote(bq('GBPUSD', 1.27, 1.2701, T1)); assert.equal(shown.length, 0);
+});
+test('the delay report names the slowest market', () => {
+  const c = { t: T1 + 1000 }, s = src(c);
+  for (let i = 0; i < 12; i++) { s.onQuote({ symbol: 'EURUSD', bid: 1.06 + i * 1e-5, ask: 1.0601 + i * 1e-5, sourceTs: T1, receivedAt: T1 + 200 }); s.onQuote({ symbol: 'JPN225', bid: 50000 + i, ask: 50002 + i, sourceTs: T1, receivedAt: T1 + 7000 }); }
+  assert.deepEqual(s.lag('other').slowest, ['JPN225', 7000]); assert.equal(s.lag('crypto'), null);
+});
