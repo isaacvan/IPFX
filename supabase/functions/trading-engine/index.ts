@@ -276,7 +276,11 @@ function nyClock(now = new Date()): { dow: number; mins: number } {
 // Spot FX, metals and index CFDs. Closed Fri 17:00 to Sun reopen (NY), plus the daily 17:00 NY
 // rollover break (5 minutes for FX, an hour for metals and indices), when liquidity providers stop
 // quoting. Without the break, the pause showed traders "Prices delayed" instead of "Market closed".
+// Christmas Day and New Year's Day: closed from 17:00 NY the evening before to 17:00 NY on the day.
+const NY_DAY_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "2-digit", day: "2-digit" });
 function spotMarketOpen(cls: Inst["cls"] | undefined, now = new Date()): boolean {
+  const tradingDay = NY_DAY_FMT.format(new Date(now.getTime() + 7 * 3_600_000));
+  if (tradingDay === "12/25" || tradingDay === "01/01") return false;
   const { dow, mins } = nyClock(now);
   const ROLL = 17 * 60, brk = cls === "metal" || cls === "index" ? 60 : 5;
   if (dow === 6) return false;
@@ -4651,7 +4655,7 @@ if (body.action === "sweep") {
     if (!target) return err("Position not found or already closed", 404);
     const q = await (v2Family((acct as Acct).rules_version) ? accountQuote(db, acct as Acct, target.symbol) : fetchQuote(target.symbol));
     if (q === null) return err("No live price — try again", 503);
-    if (quoteStale(q)) { await logFeedEvent(db, "stale", target.symbol, "close rejected: stale quote"); return err("Price feed is stale — try again", 503); }
+    if (quoteStale(q)) { await logFeedEvent(db, "stale", target.symbol, "close rejected: stale quote"); return err(marketOpen(target.symbol) ? "Price feed is stale — try again" : "Market is closed for this instrument", 503); }
     let exit = target.side === "buy" ? q.bid : q.ask;
     const prepareExit = rulesV2(acct as Acct) ? async (hasBookHedge: boolean) => {
       const [spec, { data: hedged }] = await Promise.all([

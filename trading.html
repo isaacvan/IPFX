@@ -5466,7 +5466,7 @@ async function placeOrder(side){
   const capMessage=dailyCapMessage();
   if(capMessage){engineMsg(capMessage);return;}
   if(engineBusy)return;
-  if(typeof feedFresh==='function'&&!feedFresh()){engineMsg('Market data is stale — orders are paused until the feed recovers.');return;}
+  if(typeof feedFresh==='function'&&!feedFresh()){engineMsg(marketStatus().txt==='Market closed'?'This market is closed. You can trade it again when it reopens.':'Market data is stale — orders are paused until the feed recovers.');return;}
 
   for(const [enabled,id,label] of [[slOn,'slPrice','stop loss'],[tpOn,'tpPrice','take profit']]){
     if(!enabled)continue;
